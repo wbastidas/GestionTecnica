@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
-
-T = TypeVar("T")
 
 
 class Esquema(BaseModel):
@@ -23,7 +21,7 @@ class Salida(BaseModel):
         return v
 
 
-class Pagina(BaseModel, Generic[T]):
+class Pagina[T](BaseModel):
     total: int
     items: list[T]
 

@@ -18,6 +18,7 @@ x-backend: &backend
     GT_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
     GT_MINIO_ENDPOINT_PUBLICO: ${GT_DOMINIO}:${GT_PUERTO_MINIO}
     GT_MINIO_PUBLICO_SEGURO: "true"
+    GT_MINIO_CIFRADO: "true"
     GT_OIDC_ISSUER: ${GT_URL_PUBLICA}/auth/realms/cnel
     GT_OIDC_ISSUER_INTERNO: http://keycloak:8080/auth/realms/cnel
     GT_OIDC_REDIRECT_URI: ${GT_URL_PUBLICA}/api/auth/callback
@@ -26,8 +27,8 @@ x-backend: &backend
     mariadb: { condition: service_healthy }
     redis: { condition: service_healthy }
     minio: { condition: service_healthy }
-  # "publica" da salida a los sistemas externos (SIG, OT, ADMS, Hunter, comercial) en modo real
-  networks: [interna, publica]
+  # "datos": MariaDB, Redis y MinIO. "publica" da salida a los sistemas externos (SIG, OT, ADMS, Hunter, comercial)
+  networks: [interna, datos, publica]
 
 services:
   mariadb:
@@ -43,13 +44,16 @@ services:
     volumes:
       - mariadb:/var/lib/mysql
       - ./infra/mariadb/gestion.cnf:/etc/mysql/conf.d/gestion.cnf:ro
+      # Cifrado en reposo: configuración y archivo de claves (lo genera infra/generar-env.sh)
+      - ./infra/mariadb/cifrado.cnf:/etc/mysql/conf.d/cifrado.cnf:ro
+      - ./infra/mariadb/claves/claves.txt:/etc/mysql/claves/claves.txt:ro
       - ./infra/mariadb/01-keycloak.sh:/docker-entrypoint-initdb.d/01-keycloak.sh:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 30
-    networks: [interna]
+    networks: [datos]
 
   redis:
     image: redis:7-alpine
@@ -62,7 +66,7 @@ services:
       retries: 10
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-    networks: [interna]
+    networks: [datos]
 
   minio:
     # Distribución comunitaria compatible de MinIO; cámbiela con MINIO_IMAGE si su organización usa otra.
@@ -73,12 +77,14 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_REGION: us-east-1
+      # Cifrado en reposo de los objetos (SSE-S3 con KMS interno). La clave la genera infra/generar-env.sh.
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?Ejecute infra/generar-env.sh para crear la clave de cifrado de MinIO}
     volumes: [minio:/data]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
       interval: 10s
       retries: 10
-    networks: [interna]
+    networks: [interna, datos]  # interna: Nginx sirve las URL firmadas; datos: la API
 
   keycloak:
     image: keycloak/keycloak:${KEYCLOAK_VERSION:-26.4}
@@ -111,7 +117,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 60s
-    networks: [interna, publica]  # salida para federar con el Directorio Activo (LDAP)
+    networks: [interna, datos, publica]  # publica: salida para federar con el Directorio Activo (LDAP)
 
   api:
     <<: *backend
@@ -122,6 +128,8 @@ services:
       timeout: 5s
       retries: 20
       start_period: 120s
+    # "lector": único camino del lector de WhatsApp hacia el sistema (canal interno con HMAC)
+    networks: [interna, datos, lector, publica]
 
   worker:
     <<: *backend
@@ -154,6 +162,8 @@ services:
       GT_MINIO_PUBLICO: ${GT_DOMINIO}:${GT_PUERTO_MINIO}
       GT_TESELAS_ORIGEN: ${GT_TESELAS_ORIGEN}
       GT_LIMITE_API_RPS: "20"
+      # TLS 1.3 únicamente (sección 12); agregue TLSv1.2 solo si un equipo antiguo lo exige
+      GT_TLS_PROTOCOLOS: ${GT_TLS_PROTOCOLOS:-TLSv1.3}
       GT_LIMITE_API_RAFAGA: "60"
       MODSEC_RULE_ENGINE: "On"
       BLOCKING_PARANOIA: "1"
@@ -187,7 +197,7 @@ services:
     volumes: [lector:/datos]
     depends_on:
       api: { condition: service_healthy }
-    networks: [interna, publica]
+    networks: [lector, salida-lector]  # solo ve a la API; salida propia a WhatsApp Web
 
   clamav:
     # Antivirus para archivos subidos. Obligatorio en producción (GT_CLAMAV_HOST=clamav).
@@ -197,10 +207,50 @@ services:
     volumes: [clamav:/var/lib/clamav]
     networks: [interna, publica]
 
+  # ---- Monitoreo (perfil "monitoreo"): docker compose --profile monitoreo up -d ----
+  # Solo escuchan en el propio servidor (127.0.0.1); para verlos desde otra máquina use un túnel SSH o la VPN.
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}
+    profiles: [monitoreo]
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    volumes:
+      - ./infra/monitoreo/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoreo/alertas.yml:/etc/prometheus/alertas.yml:ro
+      - prometheus:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [interna, monitoreo]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana-oss:12.1.0}
+    profiles: [monitoreo]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Ejecute infra/generar-env.sh}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DEFAULT_LOCALE: es-ES
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: America/Guayaquil
+    volumes:
+      - ./infra/monitoreo/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoreo/grafana/tableros:/var/lib/grafana/tableros:ro
+      - grafana:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [monitoreo]
+
 networks:
-  interna:
+  # Ninguna red interna tiene salida a Internet; solo Nginx publica puertos.
+  interna:      # Nginx, API, Keycloak, MinIO (URL firmadas), antivirus, Prometheus
+    internal: true
+  datos:        # MariaDB, Redis y MinIO: solo la API, las tareas y Keycloak
+    internal: true
+  lector:       # el lector de WhatsApp solo ve a la API
     internal: true
   publica: {}
+  salida-lector: {}  # salida a Internet exclusiva del lector: no comparte red con ningún otro servicio
+  monitoreo: {}
 
 volumes:
   mariadb:
@@ -209,3 +259,5 @@ volumes:
   beat:
   lector:
   clamav:
+  prometheus:
+  grafana:

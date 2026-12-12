@@ -6,9 +6,12 @@ import {
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Campo, Curva, DialogoAccion, Estado, MensajeError, Rejilla, Tabla, useAviso, Cargando } from '../../componentes/Comunes';
+import Asistente, { type Paso } from '../../componentes/Asistente';
+import BotonEscaner from '../../componentes/Escaner';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
 import Mapa from '../../componentes/Mapa';
-import { api, get, patch, post } from '../../lib/api';
+import { api, get, patch, post, type ErrorApi } from '../../lib/api';
+import { encolar } from '../../lib/bandeja';
 import { aLocalInput, deLocalInput, etiqueta, fecha, fechaHora, numero, pct, uuid } from '../../lib/formato';
 import { obtenerGps, useDatos } from '../../lib/hooks';
 import { useSesion } from '../../lib/sesion';
@@ -21,10 +24,12 @@ const ICONOS: Record<string, string> = {
   PRUEBA_TALLER: 'lab', ALARMA_SIG: 'synchronize', TERMOGRAFIA: 'temperature', INCIDENTE: 'alert',
 };
 
-const PERMISO_EVENTO: Record<string, string> = {
-  RECEPCION_CONFORME: 'trafo.recepcion', RESERVA: 'trafo.reservar', LIBERACION_RESERVA: 'trafo.reservar',
-  INSTALACION: 'trafo.campo', RETIRO: 'trafo.campo', INGRESO_TALLER: 'trafo.taller', HURTO: 'trafo.excepcion',
-  SINIESTRO: 'trafo.excepcion', MEDICION: 'trafo.campo', INSPECCION: 'trafo.campo',
+// Igual que el servidor (TRANSICIONES y PERMISOS_EXCEPCION en services/transformadores.py)
+const EXCEPCION = ['trafo.excepcion', 'trafo.campo', 'trafo.aprobar_movimiento', 'trafo.ingreso'];
+const PERMISO_EVENTO: Record<string, string[]> = {
+  RECEPCION_CONFORME: ['trafo.recepcion'], RESERVA: ['trafo.reservar'], LIBERACION_RESERVA: ['trafo.reservar'],
+  INSTALACION: ['trafo.campo'], RETIRO: ['trafo.campo'], INGRESO_TALLER: ['trafo.taller'], HURTO: EXCEPCION,
+  SINIESTRO: EXCEPCION, MEDICION: ['trafo.campo'], INSPECCION: ['trafo.campo'],
 };
 
 const FOTOS_EVENTO: Record<string, string[]> = {
@@ -33,45 +38,93 @@ const FOTOS_EVENTO: Record<string, string[]> = {
   INGRESO_TALLER: ['PLACA'],
 };
 
-function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; alCerrar: () => void; alListo: () => void }) {
-  const [f, setF] = useState<any>({ fecha: aLocalInput(), observacion: '' });
+const PASOS_MEDICION = ['INSTALACION', 'RETIRO', 'MEDICION', 'INSPECCION'];
+// Nombres de los campos de la ficha técnica, con unidades
+const CAMPO_FICHA: Record<string, string> = {
+  placa: 'Placa', fabricante: 'Fabricante', anio_fabricacion: 'Año de fabricación', codigo_patrimonial: 'Código patrimonial',
+  tension_primaria_v: 'Tensión primaria (V)', tension_secundaria_v: 'Tensión secundaria (V)', grupo_conexion: 'Grupo de conexión',
+  impedancia_pct: 'Impedancia (%)', taps: 'Taps', perdidas_vacio_w: 'Pérdidas en vacío (W)', perdidas_carga_w: 'Pérdidas con carga (W)',
+  aceite_tipo: 'Tipo de aceite', aceite_volumen_l: 'Volumen de aceite (L)', aceite_rigidez_kv: 'Rigidez dieléctrica (kV)',
+  pcb_certificado: 'Certificado libre de PCB', pcb_ppm: 'PCB (ppm)', tiene_medicion: 'Tiene medición', bodega: 'Bodega',
+};
+const nombreCampo = (k: string) => CAMPO_FICHA[k] ?? etiqueta(k);
+const CON_GPS = ['INSTALACION', 'RETIRO', 'HURTO', 'SINIESTRO', 'MEDICION', 'INSPECCION'];
+
+function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; alCerrar: () => void; alListo: (msg: string) => void }) {
+  const [clave] = useState(uuid); // client_uuid: el mismo en cada reintento, el servidor no duplica
+  const [f, setF] = useState<any>({ fecha: aLocalInput(), observacion: '', pararrayos: false });
+  const [materiales, setMateriales] = useState<{ material_codigo: string; cantidad: number }[]>([]);
   const [fotos, setFotos] = useState<FotoTomada[]>([]);
   const [error, setError] = useState<Error | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const estructuras = useDatos<any[]>(tipo === 'INSTALACION' ? '/catalogos/estructuras' : null);
+  const catMateriales = useDatos<any[]>(['INSTALACION', 'RETIRO'].includes(tipo) ? '/catalogos/materiales' : null);
   const ots = useDatos<any>(tipo === 'RESERVA' || tipo === 'INSTALACION' ? '/ot?estado=ASIGNADA' : null);
   const campo = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const fases = t.fases === 3 ? ['A', 'B', 'C'] : ['A', 'B'];
+  const n = (v: any) => (v === '' || v === undefined ? undefined : Number(v));
+  const porFase = (prefijo: string) => {
+    const r = Object.fromEntries(fases.map((x) => [x, n(f[prefijo + x])]).filter(([, v]) => v !== undefined));
+    return Object.keys(r).length ? r : undefined;
+  };
+
   const enviar = async () => {
     setOcupado(true);
     setError(null);
     try {
       let gps: any = {};
-      if (['INSTALACION', 'RETIRO', 'HURTO', 'SINIESTRO', 'MEDICION', 'INSPECCION'].includes(tipo)) {
+      if (CON_GPS.includes(tipo)) {
         try {
-          const g = await obtenerGps();
+          const g = await obtenerGps(); // el GPS funciona sin señal de datos
           gps = { lat: g.lat, lon: g.lon, gps_precision_m: g.precision };
         } catch (e) {
           if (tipo === 'INSTALACION') throw e;
         }
       }
-      await post(`/transformadores/${t.id}/eventos`, {
-        client_uuid: uuid(), tipo, fecha: deLocalInput(f.fecha), observacion: f.observacion || undefined,
+      const protecciones = tipo === 'INSTALACION' && (f.fusible_tipo || f.fusible_amperaje || f.pararrayos)
+        ? { fusible_tipo: f.fusible_tipo || undefined, fusible_amperaje: n(f.fusible_amperaje), pararrayos: f.pararrayos, pararrayos_kv: n(f.pararrayos_kv) }
+        : undefined;
+      const med = { tension_v: porFase('v'), corriente_a: porFase('i'), resistencia_tierra_ohm: n(f.resistencia) };
+      const cuerpo = {
+        client_uuid: clave, tipo, fecha: deLocalInput(f.fecha), observacion: f.observacion || undefined,
         ot_id: f.ot_id ? Number(f.ot_id) : undefined, poste_codigo: f.poste_codigo || undefined,
         estructura_codigo: f.estructura_codigo || undefined, declarar_banco: !!f.declarar_banco,
-        mediciones: f.resistencia ? { resistencia_tierra_ohm: Number(f.resistencia) } : undefined,
-        fotos: aRefs(fotos), ...gps,
-      });
-      alListo();
+        protecciones, mediciones: Object.values(med).some((v) => v !== undefined) ? med : undefined,
+        materiales: materiales.length ? materiales : undefined, fotos: aRefs(fotos), ...gps,
+      };
+      const ruta = `/transformadores/${t.id}/eventos`;
+      const pendientes = fotos.filter((x) => x.archivo_clave);
+      const aBandeja = async () => {
+        await encolar({ id: clave, tipo: 'EVENTO_TRAFO', descripcion: `${etiqueta(tipo)} — transformador ${t.serie}`, ruta, cuerpo,
+          fotos: pendientes.map((x) => ({ clave: x.archivo_clave!, campo: x.tipo, lat: x.lat, lon: x.lon, precision: x.precision })) });
+        alListo(`${etiqueta(tipo)} guardado en el dispositivo; se enviará al recuperar la señal`);
+      };
+      if (!navigator.onLine || pendientes.length) return await aBandeja();
+      try {
+        await post(ruta, cuerpo);
+      } catch (e) {
+        if ((e as ErrorApi).codigo === 'sin_conexion') return await aBandeja();
+        throw e;
+      }
+      alListo(`${etiqueta(tipo)} registrado`);
     } catch (e) {
       setError(e as Error);
     } finally {
       setOcupado(false);
     }
   };
-  return (
-    <Dialog open headerText={`${etiqueta(tipo)} — ${t.serie}`} onClose={alCerrar} style={{ width: 'min(40rem, 96vw)' }}
-      footer={<Bar design="Footer" endContent={<><Button design="Emphasized" disabled={ocupado} onClick={enviar}>Registrar</Button>
-        <Button design="Transparent" onClick={alCerrar}>Cancelar</Button></>} />}>
+
+  const pasos: Paso[] = [{
+    titulo: 'Datos del movimiento', icono: 'activity-2',
+    validar: () => {
+      if (!f.fecha) return 'Indique la fecha y hora';
+      if (tipo === 'RESERVA' && !f.ot_id) return 'Seleccione la orden de trabajo';
+      if (tipo === 'INSTALACION' && !f.poste_codigo) return 'Indique o escanee el código del poste';
+      if (tipo === 'INSTALACION' && !f.estructura_codigo) return 'Seleccione la estructura del catálogo';
+      if (['HURTO', 'SINIESTRO'].includes(tipo) && (f.observacion ?? '').length < 5) return 'Describa lo ocurrido en la observación';
+      return null;
+    },
+    contenido: (
       <div className="formulario">
         <div className="campo"><Label required>Fecha y hora</Label>
           <Input type="Text" value={f.fecha} onInput={campo('fecha')} placeholder="AAAA-MM-DDTHH:MM" /></div>
@@ -79,12 +132,13 @@ function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; a
           <div className="campo"><Label required={tipo === 'RESERVA'}>Orden de trabajo</Label>
             <Select onChange={(e: any) => setF({ ...f, ot_id: e.detail.selectedOption.value })}>
               <Option value="">— Seleccione —</Option>
-              {(ots.datos?.items ?? []).map((o: any) => <Option key={o.id} value={String(o.id)}>{o.id_origen} · {o.descripcion?.slice(0, 50)}</Option>)}
+              {(ots.datos?.items ?? []).map((o: any) => <Option key={o.id} value={String(o.id)} selected={String(o.id) === f.ot_id}>{o.id_origen} · {o.descripcion?.slice(0, 50)}</Option>)}
             </Select></div>
         )}
         {(tipo === 'INSTALACION' || tipo === 'RETIRO') && (
           <div className="campo"><Label required={tipo === 'INSTALACION'}>Poste (código SIG)</Label>
-            <Input value={f.poste_codigo ?? ''} onInput={campo('poste_codigo')} /></div>
+            <div style={{ display: 'flex', gap: 4 }}><Input value={f.poste_codigo ?? ''} onInput={campo('poste_codigo')} style={{ flex: 1 }} />
+              <BotonEscaner alLeer={(codigo) => setF((x: any) => ({ ...x, poste_codigo: codigo }))} /></div></div>
         )}
         {tipo === 'INSTALACION' && (
           <>
@@ -92,25 +146,117 @@ function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; a
               <Select onChange={(e: any) => setF({ ...f, estructura_codigo: e.detail.selectedOption.value })}>
                 <Option value="">— Seleccione —</Option>
                 {(estructuras.datos ?? []).filter((x) => x.fases === t.fases).map((x) => (
-                  <Option key={x.codigo} value={x.codigo}>{x.codigo} · {x.descripcion}</Option>))}
+                  <Option key={x.codigo} value={x.codigo} selected={x.codigo === f.estructura_codigo}>{x.codigo} · {x.descripcion}</Option>))}
               </Select></div>
-            <div className="campo"><Label>Resistencia de puesta a tierra (Ω)</Label>
-              <Input type="Number" value={f.resistencia ?? ''} onInput={campo('resistencia')} /></div>
             <div className="campo"><Label>Banco de transformadores</Label>
               <Select onChange={(e: any) => setF({ ...f, declarar_banco: e.detail.selectedOption.value === 'si' })}>
-                <Option value="no">No</Option><Option value="si">Sí, el punto es un banco</Option></Select></div>
+                <Option value="no" selected={!f.declarar_banco}>No</Option><Option value="si" selected={!!f.declarar_banco}>Sí, el punto es un banco</Option></Select></div>
           </>
         )}
         <div className="campo ancho"><Label required={['HURTO', 'SINIESTRO'].includes(tipo)}>Observación</Label>
           <TextArea rows={3} value={f.observacion} onInput={campo('observacion')} /></div>
-        {FOTOS_EVENTO[tipo] && (
-          <div className="campo ancho"><Label required>Fotos obligatorias: {FOTOS_EVENTO[tipo].map(etiqueta).join(', ')}</Label>
-            <Fotos valor={fotos} alCambiar={setFotos} tipos={[...FOTOS_EVENTO[tipo], 'OTRA']} /></div>
-        )}
       </div>
-      {tipo === 'INSTALACION' && <MessageStrip hideCloseButton>Se tomará la ubicación GPS del dispositivo al registrar.</MessageStrip>}
-      <MensajeError error={error} />
-    </Dialog>
+    ),
+  }];
+
+  if (PASOS_MEDICION.includes(tipo)) {
+    pasos.push({
+      titulo: tipo === 'INSTALACION' ? 'Protecciones y mediciones' : 'Mediciones en sitio', icono: 'measure',
+      validar: () => (tipo === 'MEDICION' && !f.resistencia && !fases.some((x) => f['v' + x] || f['i' + x]) ? 'Registre al menos una medición' : null),
+      contenido: (
+        <div className="formulario">
+          {tipo === 'INSTALACION' && (
+            <>
+              <div className="campo"><Label>Tirafusible (tipo)</Label><Input value={f.fusible_tipo ?? ''} onInput={campo('fusible_tipo')} placeholder="K, T, SF…" /></div>
+              <div className="campo"><Label>Tirafusible (A)</Label><Input type="Number" value={f.fusible_amperaje ?? ''} onInput={campo('fusible_amperaje')} /></div>
+              <div className="campo"><Label>Pararrayos</Label>
+                <Select onChange={(e: any) => setF({ ...f, pararrayos: e.detail.selectedOption.value === 'si' })}>
+                  <Option value="no" selected={!f.pararrayos}>No instalado</Option><Option value="si" selected={f.pararrayos}>Instalado</Option></Select></div>
+              {f.pararrayos && <div className="campo"><Label>Pararrayos (kV)</Label><Input type="Number" value={f.pararrayos_kv ?? ''} onInput={campo('pararrayos_kv')} /></div>}
+            </>
+          )}
+          {fases.map((x) => <div className="campo" key={'v' + x}><Label>Tensión fase {x} (V)</Label><Input type="Number" value={f['v' + x] ?? ''} onInput={campo('v' + x)} /></div>)}
+          {fases.map((x) => <div className="campo" key={'i' + x}><Label>Corriente fase {x} (A)</Label><Input type="Number" value={f['i' + x] ?? ''} onInput={campo('i' + x)} /></div>)}
+          <div className="campo"><Label>Resistencia de puesta a tierra (Ω)</Label>
+            <Input type="Number" value={f.resistencia ?? ''} onInput={campo('resistencia')} /></div>
+        </div>
+      ),
+    });
+  }
+
+  if (['INSTALACION', 'RETIRO'].includes(tipo)) {
+    pasos.push({
+      titulo: 'Materiales usados', icono: 'product',
+      validar: () => (materiales.some((m) => !m.material_codigo || !(m.cantidad > 0)) ? 'Complete el material y la cantidad de cada fila' : null),
+      contenido: (
+        <div>
+          {materiales.length === 0 && <Text>Sin materiales registrados.</Text>}
+          {materiales.map((m, j) => {
+            const mat = (catMateriales.datos ?? []).find((x) => x.codigo === m.material_codigo);
+            const cm = (p: any) => setMateriales(materiales.map((x, k) => (k === j ? { ...x, ...p } : x)));
+            return (
+              <div key={j} className="formulario" style={{ alignItems: 'end', marginBottom: 6 }}>
+                <div className="campo"><Label>Material</Label>
+                  <Select onChange={(e: any) => cm({ material_codigo: e.detail.selectedOption.value })}>
+                    <Option value="">— Seleccione —</Option>
+                    {(catMateriales.datos ?? []).filter((x) => !x.es_transformador).map((x) => (
+                      <Option key={x.codigo} value={x.codigo} selected={x.codigo === m.material_codigo}>{x.descripcion}</Option>))}
+                  </Select></div>
+                <div className="campo"><Label>Cantidad ({mat?.unidad ?? 'u'})</Label>
+                  <Input type="Number" value={String(m.cantidad)} onInput={(e: any) => cm({ cantidad: Number(e.target.value) })} /></div>
+                <Button icon="delete" design="Transparent" tooltip="Quitar" onClick={() => setMateriales(materiales.filter((_, k) => k !== j))} />
+              </div>
+            );
+          })}
+          <Button icon="add" onClick={() => setMateriales([...materiales, { material_codigo: '', cantidad: 1 }])}>Agregar material</Button>
+        </div>
+      ),
+    });
+  }
+
+  if (FOTOS_EVENTO[tipo] || PASOS_MEDICION.includes(tipo)) {
+    const obligatorias = FOTOS_EVENTO[tipo] ?? [];
+    pasos.push({
+      titulo: 'Fotos y confirmación', icono: 'camera',
+      validar: () => {
+        const faltan = obligatorias.filter((x) => !fotos.some((y) => y.tipo === x));
+        return faltan.length ? `Faltan fotos obligatorias: ${faltan.map(etiqueta).join(', ')}` : null;
+      },
+      contenido: (
+        <div>
+          {obligatorias.length > 0 && <Label required>Fotos obligatorias: {obligatorias.map(etiqueta).join(', ')}</Label>}
+          <Fotos valor={fotos} alCambiar={setFotos} tipos={[...obligatorias, 'OTRA']} permitirSinConexion />
+          {CON_GPS.includes(tipo) && <MessageStrip hideCloseButton style={{ marginTop: 8 }}>Se tomará la ubicación GPS del dispositivo al registrar.</MessageStrip>}
+          {!navigator.onLine && <MessageStrip design="Information" hideCloseButton style={{ marginTop: 8 }}>Sin señal: el movimiento se guardará en el dispositivo y se enviará al recuperar la conexión.</MessageStrip>}
+        </div>
+      ),
+    });
+  }
+
+  return <Asistente titulo={`${etiqueta(tipo)} — ${t.serie}`} pasos={pasos} alCerrar={alCerrar} alTerminar={enviar} ocupado={ocupado} error={error} />;
+}
+
+function PerdidasNorma({ p }: { p: any }) {
+  if (!p) return null;
+  if (!p.aplica) return <MessageStrip hideCloseButton style={{ marginTop: 8 }}>{p.norma}: {p.motivo}.</MessageStrip>;
+  const fila = (nombre: string, x: any) => ({
+    nombre, real: x.real_w, max: x.max_w, exceso: x.exceso_pct,
+    estado: x.cumple === null ? 'Sin dato del protocolo' : x.cumple ? 'Cumple' : 'Excede el máximo',
+  });
+  const filas = [fila('Pérdidas en vacío', p.vacio), fila('Pérdidas con carga', p.carga)];
+  return (
+    <div style={{ marginTop: '1rem' }}>
+      <Label>Pérdidas del protocolo de fábrica frente a {p.norma}{p.interpolado ? ' (máximo interpolado entre potencias normalizadas)' : ''}</Label>
+      <Tabla filas={2} datos={filas} columnas={[
+        { Header: 'Concepto', accessor: 'nombre' },
+        { Header: 'Protocolo (W)', accessor: 'real', hAlign: 'End', Cell: ({ value }) => (value === null ? '—' : numero(value)) },
+        { Header: 'Máximo norma (W)', accessor: 'max', hAlign: 'End', Cell: ({ value }) => numero(value) },
+        { Header: 'Diferencia', accessor: 'exceso', hAlign: 'End', Cell: ({ value }) => (value === null ? '—' : `${value > 0 ? '+' : ''}${numero(value, 1)} %`) },
+        { Header: 'Resultado', accessor: 'estado', Cell: ({ value }) => (
+          <ObjectStatus state={value === 'Cumple' ? 'Positive' : value === 'Excede el máximo' ? 'Negative' : 'None'}>{value}</ObjectStatus>) },
+      ]} />
+      {p.fuente && <small>{p.fuente}.</small>}
+    </div>
   );
 }
 
@@ -137,7 +283,7 @@ function DialogoFicha({ t, alCerrar, alListo }: { t: any; alCerrar: () => void; 
         <Button design="Transparent" onClick={alCerrar}>Cancelar</Button></>} />}>
       <div className="formulario">
         {editables.map((k) => (
-          <div className="campo" key={k}><Label>{etiqueta(k)}</Label>
+          <div className="campo" key={k}><Label>{nombreCampo(k)}</Label>
             <Input value={String(f[k] ?? '')} type={numericos.has(k) ? 'Number' : 'Text'} onInput={(e: any) => setF({ ...f, [k]: e.target.value })} /></div>
         ))}
         <div className="campo ancho"><Label required>Motivo de la corrección (queda en la historia)</Label>
@@ -188,11 +334,13 @@ function DialogoBaja({ t, alCerrar, alListo }: { t: any; alCerrar: () => void; a
   const [informe, setInforme] = useState<File | null>(null);
   const [aceite, setAceite] = useState({ gestor: '', manifiesto: '', litros: '' });
   const [error, setError] = useState<Error | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   const enviar = async () => {
+    setOcupado(true);
+    setError(null);
     try {
-      if (!informe) throw new Error('Adjunte el informe técnico');
       const fd = new FormData();
-      fd.append('archivo', informe);
+      fd.append('archivo', informe!);
       fd.append('bucket', 'documentos');
       const a = await api<{ id: number }>('/archivos', { formulario: fd });
       await post(`/transformadores/${t.id}/baja`, { motivo, informe_archivo_id: a.id,
@@ -200,25 +348,56 @@ function DialogoBaja({ t, alCerrar, alListo }: { t: any; alCerrar: () => void; a
       alListo();
     } catch (e) {
       setError(e as Error);
+    } finally {
+      setOcupado(false);
     }
   };
-  return (
-    <Dialog open headerText="Proponer baja" onClose={alCerrar} style={{ width: 'min(36rem, 96vw)' }}
-      footer={<Bar design="Footer" endContent={<><Button design="Negative" onClick={enviar}>Enviar a aprobación</Button><Button design="Transparent" onClick={alCerrar}>Cancelar</Button></>} />}>
-      <MessageStrip hideCloseButton>La baja requiere aprobación del jefe y del director (personas distintas) y la disposición del aceite.</MessageStrip>
-      <div className="formulario" style={{ marginTop: 8 }}>
-        <div className="campo"><Label>Motivo</Label>
-          <Select onChange={(e: any) => setMotivo(e.detail.selectedOption.value)}>
-            {['TALLER', 'HURTO', 'SINIESTRO'].map((m) => <Option key={m} value={m} selected={m === motivo}>{etiqueta(m)}</Option>)}</Select></div>
-        <div className="campo"><Label required>Informe técnico (PDF)</Label>
-          <input type="file" accept="application/pdf,image/*" onChange={(e) => setInforme(e.target.files?.[0] ?? null)} /></div>
-        <div className="campo"><Label required>Gestor ambiental del aceite</Label><Input value={aceite.gestor} onInput={(e: any) => setAceite({ ...aceite, gestor: e.target.value })} /></div>
-        <div className="campo"><Label>N.º de manifiesto</Label><Input value={aceite.manifiesto} onInput={(e: any) => setAceite({ ...aceite, manifiesto: e.target.value })} /></div>
-        <div className="campo"><Label>Litros de aceite</Label><Input type="Number" value={aceite.litros} onInput={(e: any) => setAceite({ ...aceite, litros: e.target.value })} /></div>
-      </div>
-      <MensajeError error={error} />
-    </Dialog>
-  );
+  const pasos: Paso[] = [
+    {
+      titulo: 'Motivo e informe', icono: 'document',
+      validar: () => (!informe ? 'Adjunte el informe técnico (PDF o imagen)' : null),
+      contenido: (
+        <div className="formulario">
+          <div className="campo"><Label>Motivo</Label>
+            <Select onChange={(e: any) => setMotivo(e.detail.selectedOption.value)}>
+              {['TALLER', 'HURTO', 'SINIESTRO'].map((m) => <Option key={m} value={m} selected={m === motivo}>{etiqueta(m)}</Option>)}</Select></div>
+          <div className="campo"><Label required>Informe técnico</Label>
+            <input type="file" accept="application/pdf,image/*" onChange={(e) => setInforme(e.target.files?.[0] ?? null)} />
+            {informe && <small>{informe.name}</small>}</div>
+        </div>
+      ),
+    },
+    {
+      titulo: 'Disposición del aceite', icono: 'lab',
+      validar: () => (aceite.gestor.trim().length < 3 ? 'Indique el gestor ambiental autorizado' : null),
+      contenido: (
+        <div className="formulario">
+          <div className="campo"><Label required>Gestor ambiental del aceite</Label><Input value={aceite.gestor} onInput={(e: any) => setAceite({ ...aceite, gestor: e.target.value })} /></div>
+          <div className="campo"><Label>N.º de manifiesto</Label><Input value={aceite.manifiesto} onInput={(e: any) => setAceite({ ...aceite, manifiesto: e.target.value })} /></div>
+          <div className="campo"><Label>Litros de aceite</Label><Input type="Number" value={aceite.litros} onInput={(e: any) => setAceite({ ...aceite, litros: e.target.value })} /></div>
+          {t.pcb_certificado === false && <MessageStrip design="Critical" hideCloseButton>El equipo no tiene certificado de PCB: el gestor debe estar autorizado para residuos con PCB.</MessageStrip>}
+        </div>
+      ),
+    },
+    {
+      titulo: 'Revisión', icono: 'approvals',
+      contenido: (
+        <div>
+          <MessageStrip hideCloseButton>La baja requiere aprobación del jefe y del director (personas distintas). Usted no podrá aprobarla.</MessageStrip>
+          <Rejilla min={160}>
+            <Campo etiqueta="Transformador">{t.serie} · {numero(t.potencia_kva)} kVA</Campo>
+            <Campo etiqueta="Motivo">{etiqueta(motivo)}</Campo>
+            <Campo etiqueta="Informe">{informe?.name ?? '—'}</Campo>
+            <Campo etiqueta="Gestor del aceite">{aceite.gestor || '—'}</Campo>
+            <Campo etiqueta="Manifiesto">{aceite.manifiesto || '—'}</Campo>
+            <Campo etiqueta="Litros">{aceite.litros || '—'}</Campo>
+          </Rejilla>
+        </div>
+      ),
+    },
+  ];
+  return <Asistente titulo={`Proponer baja — ${t.serie}`} pasos={pasos} alCerrar={alCerrar} alTerminar={enviar} textoFinal="Enviar a aprobación"
+    disenoFinal="Negative" ocupado={ocupado} error={error} ancho="40rem" />;
 }
 
 export default function Detalle() {
@@ -263,7 +442,7 @@ export default function Detalle() {
             breadcrumbs={<Breadcrumbs onItemClick={() => nav('/transformadores')}><BreadcrumbsItem>Transformadores</BreadcrumbsItem><BreadcrumbsItem>{t.serie}</BreadcrumbsItem></Breadcrumbs>}
             actionsBar={
               <Toolbar design="Transparent">
-                {t.transiciones_posibles.filter((ev: string) => tiene(PERMISO_EVENTO[ev] ?? '_')).map((ev: string) => (
+                {t.transiciones_posibles.filter((ev: string) => tiene(...(PERMISO_EVENTO[ev] ?? []))).map((ev: string) => (
                   <ToolbarButton key={ev} text={etiqueta(ev)} design={ev === 'INSTALACION' ? 'Emphasized' : 'Default'} onClick={() => setDialogo(ev)} />
                 ))}
                 {t.estado === 'EN_TALLER' && tiene('trafo.taller') && <ToolbarButton text="Pruebas de taller" onClick={() => setDialogo('PRUEBA')} />}
@@ -294,8 +473,9 @@ export default function Detalle() {
           <Rejilla>
             {['placa', 'fabricante', 'anio_fabricacion', 'tension_primaria_v', 'tension_secundaria_v', 'grupo_conexion', 'impedancia_pct', 'taps',
               'perdidas_vacio_w', 'perdidas_carga_w', 'aceite_tipo', 'aceite_volumen_l', 'aceite_rigidez_kv', 'pcb_certificado', 'pcb_ppm', 'tiene_medicion', 'bodega']
-              .map((k) => <Campo key={k} etiqueta={etiqueta(k)}>{t[k] ?? '—'}</Campo>)}
+              .map((k) => <Campo key={k} etiqueta={nombreCampo(k)}>{t[k] === true ? 'Sí' : t[k] === false ? 'No' : t[k] ?? '—'}</Campo>)}
           </Rejilla>
+          <PerdidasNorma p={t.perdidas_norma} />
           <div style={{ marginTop: '1rem', display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div className="campo"><Label>Ver la ficha tal como estaba en</Label>
               <DateTimePicker value={fechaHist} formatPattern="yyyy-MM-dd'T'HH:mm" onChange={(e: any) => setFechaHist(e.detail.value)} /></div>
@@ -401,7 +581,7 @@ export default function Detalle() {
         </ObjectPageSection>
       </ObjectPage>
 
-      {dialogo && PERMISO_EVENTO[dialogo] && <DialogoEvento t={t} tipo={dialogo} alCerrar={() => setDialogo(null)} alListo={listo(`${etiqueta(dialogo)} registrado`)} />}
+      {dialogo && PERMISO_EVENTO[dialogo] && <DialogoEvento t={t} tipo={dialogo} alCerrar={() => setDialogo(null)} alListo={(msg) => listo(msg)()} />}
       {dialogo === 'FICHA' && <DialogoFicha t={t} alCerrar={() => setDialogo(null)} alListo={listo('Ficha corregida')} />}
       {dialogo === 'PRUEBA' && <DialogoPrueba t={t} alCerrar={() => setDialogo(null)} alListo={listo('Pruebas registradas')} />}
       {dialogo === 'BAJA' && <DialogoBaja t={t} alCerrar={() => setDialogo(null)} alListo={listo('Solicitud de baja enviada')} />}

@@ -1,7 +1,7 @@
 """Pruebas de reglas de negocio puras."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -57,7 +57,7 @@ def test_recargos_horas_extras(db):
     from app.services.horas_extras import recargos
 
     # Martes 8 dic 2026 (laborable): 16:30–20:00 hora local → suplementarias 50 %
-    tz = timezone.utc
+    tz = UTC
     s50, s100 = recargos(db, datetime(2026, 12, 8, 21, 30, tzinfo=tz), datetime(2026, 12, 9, 1, 0, tzinfo=tz))
     assert s50 == pytest.approx(3.5) and s100 == 0
     # Domingo 6 dic 2026 → extraordinarias 100 %

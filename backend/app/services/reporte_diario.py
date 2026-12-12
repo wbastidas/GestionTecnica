@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import io
 from collections import defaultdict
-from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core import auditoria, parametros
+from app.core.archivos import backend as backend_archivos
 from app.core.utilidades import (
     ErrorNegocio,
     a_local,
@@ -24,6 +24,7 @@ from app.db import ahora
 from app.models import (
     OT,
     Aprobacion,
+    Archivo,
     AsignacionMaterial,
     CatalogoActividad,
     CatalogoMaterial,
@@ -104,7 +105,10 @@ def guardar(db: Session, ctx: Contexto, datos: ReporteIn, reporte_id: int | None
         bloqueadas = []
     r.fecha, r.jefe_guardia_id = datos.fecha, datos.jefe_guardia_id
     r.liniero1_id, r.liniero2_id = datos.liniero1_id, datos.liniero2_id
-    r.hora_inicio, r.hora_fin, r.firma_archivo_id = datos.hora_inicio, datos.hora_fin, datos.firma_archivo_id
+    r.hora_inicio, r.hora_fin = datos.hora_inicio, datos.hora_fin
+    if datos.firma_archivo_id != r.firma_archivo_id:
+        _validar_firma(db, ctx, datos.firma_archivo_id)
+        r.firma_archivo_id = datos.firma_archivo_id
     db.flush()
     # Integrantes del día con confirmación individual
     actuales = {c.persona_id: c for c in r.confirmaciones}
@@ -319,11 +323,21 @@ def decidir(db: Session, ctx: Contexto, reporte_id: int, d: DecisionReporte) -> 
 
 
 # ---------------- PDF con el diseño del formato actual ----------------
+def _validar_firma(db: Session, ctx: Contexto, archivo_id: int | None) -> None:
+    """La firma del jefe de guardia es una imagen capturada en pantalla por quien registra el reporte."""
+    if archivo_id is None:
+        return
+    a = db.get(Archivo, archivo_id)
+    if a is None or a.anulado or not a.tipo_mime.startswith("image/") or a.bucket != "documentos" or a.usuario_id != ctx.usuario.id:
+        raise ErrorNegocio("La firma no es válida: debe capturarse en pantalla desde este usuario")
+
+
 def pdf(db: Session, r: ReporteDiario) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib.units import mm
+    from reportlab.platypus import Image as RLImage
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buf = io.BytesIO()
@@ -377,12 +391,23 @@ def pdf(db: Session, r: ReporteDiario) -> bytes:
                                ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     conf = {c.persona_id: c for c in r.confirmaciones}
 
-    def firma(pid, titulo):
+    def firma(pid, titulo, imagen=None):
         c = conf.get(pid)
         estado = f"Confirmado {a_local(c.confirmado_en):%d/%m %H:%M}" if c and c.confirmado_en else "Sin confirmar"
-        return Paragraph(f"<br/><br/>______________________<br/><b>{titulo}</b><br/>{nom(pid)}<br/>{estado}", peq)
+        texto = Paragraph(f"{'' if imagen else '<br/><br/>'}______________________<br/><b>{titulo}</b><br/>{nom(pid)}<br/>{estado}", peq)
+        return [imagen, texto] if imagen else texto
 
-    firmas = Table([[firma(r.jefe_guardia_id, "Jefe de guardia"), firma(r.liniero1_id, "Liniero 1 – conductor"),
+    img_firma = None
+    if r.firma_archivo_id:
+        arch = db.get(Archivo, r.firma_archivo_id)
+        if arch and not arch.anulado:
+            try:
+                img_firma = RLImage(io.BytesIO(backend_archivos().leer(arch.bucket, arch.clave)), width=45 * mm, height=14 * mm,
+                                    kind="proportional")
+            except Exception:  # noqa: BLE001 — el PDF se genera aunque el almacenamiento no responda
+                img_firma = None
+
+    firmas = Table([[firma(r.jefe_guardia_id, "Jefe de guardia", img_firma), firma(r.liniero1_id, "Liniero 1 – conductor"),
                      firma(r.liniero2_id, "Liniero 2 – no conductor"),
                      Paragraph(f"<br/><br/>______________________<br/><b>Revisado por</b><br/>"
                                f"{'Aprobado ' + a_local(r.aprobado_en).strftime('%d/%m/%Y %H:%M') if r.aprobado_en else ''}",

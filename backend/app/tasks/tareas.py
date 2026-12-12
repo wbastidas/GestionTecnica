@@ -4,12 +4,12 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from app.core import auditoria, parametros
 from app.core.utilidades import a_local, notificar, usuarios_con_rol
 from app.db import SessionLocal, ahora
-from app.models import EstadoLectorWhatsapp, Usuario
+from app.models import EstadoLectorWhatsapp, Incidente, MensajeCrudo, Secuencia, Usuario
 from app.services import cargabilidad, horas_extras, ingesta, riesgo, sig_sync
 from app.tasks.celery_app import celery
 
@@ -95,4 +95,49 @@ def vigilar_lector() -> str:
                       "/incidentes/lector", "ERROR")
             db.commit()
             return "alerta"
+        if ult.estado == "CONECTADO" and _sin_mensajes(db):
+            db.commit()
+            return "alerta sin mensajes"
         return "ok"
+
+
+def _sin_mensajes(db) -> bool:
+    """Prueba diaria del lector: conectado pero sin mensajes nuevos suele indicar que WhatsApp Web cambió su página
+    y los selectores ya no encuentran los mensajes. Se avisa como máximo una vez al día."""
+    horas = parametros.obtener(db, "inc.lector_sin_mensajes_h")
+    ultimo = db.scalar(select(func.max(MensajeCrudo.recibido_en)).where(MensajeCrudo.origen == "WHATSAPP"))
+    primero = db.scalar(select(func.min(EstadoLectorWhatsapp.fecha)))
+    referencia = ultimo or primero
+    if referencia is None or ahora() - referencia < timedelta(hours=horas):
+        return False
+    marca = db.get(Secuencia, "alerta_lector_sin_mensajes")
+    if marca and ahora().timestamp() - marca.valor < 86400:
+        return False
+    if marca is None:
+        marca = Secuencia(clave="alerta_lector_sin_mensajes", valor=0)
+        db.add(marca)
+    marca.valor = int(ahora().timestamp())
+    notificar(db, usuarios_con_rol(db, "ADMIN"), "Lector de WhatsApp sin mensajes nuevos",
+              f"El lector está conectado pero no ha leído mensajes en {horas} h. Verifique que los grupos tengan "
+              "actividad y, si la tienen, ajuste los selectores (docs/lector-whatsapp.md).", "/incidentes/lector", "ERROR")
+    return True
+
+
+@celery.task
+def conservar_datos_personales() -> int:
+    """Anonimiza el contacto del reclamante de los incidentes cerrados hace más del plazo de conservación."""
+    with SessionLocal() as db:
+        dias = int(parametros.obtener(db, "datos.conservacion_contacto_dias") or 0)
+        if dias <= 0:
+            return 0
+        limite = ahora() - timedelta(days=dias)
+        n = 0
+        for inc in db.scalars(select(Incidente).where(Incidente.cerrado_en < limite, or_(
+                Incidente.telefono.is_not(None), Incidente.reclamante_nombre.is_not(None))).limit(5000)):
+            inc.telefono, inc.reclamante_nombre = None, None
+            n += 1
+        if n:
+            auditoria.registrar(db, "DATOS_ANONIMIZAR", usuario=_sistema(db), entidad="incidente",
+                                detalle={"incidentes": n, "cerrados_antes_de": limite.isoformat(), "plazo_dias": dias})
+        db.commit()
+        return n

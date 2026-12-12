@@ -17,6 +17,7 @@ from app.models import (
     CatalogoActividad,
     CatalogoEstructura,
     CatalogoMaterial,
+    CatalogoPerdidas,
     CurvaTipo,
     Feriado,
     Permiso,
@@ -84,7 +85,25 @@ FERIADOS = [("2026-01-01", "Año Nuevo"), ("2026-02-16", "Carnaval"), ("2026-02-
             ("2026-11-03", "Independencia de Cuenca"), ("2026-12-25", "Navidad")]
 
 
-def sembrar_base(db: Session) -> None:
+# Pérdidas máximas (W) por potencia: (kVA, vacío, con carga). VALORES REFERENCIALES para la clase de 13,8 kV:
+# deben verificarse contra la edición vigente de NTE INEN 2114 y 2115 y corregirse con el importador de Excel.
+PERDIDAS_INEN = {
+    ("NTE INEN 2114", 1): [(3, 21, 70), (5, 31, 91), (10, 52, 142), (15, 68, 192), (25, 98, 289), (37.5, 130, 403),
+                           (50, 160, 512), (75, 214, 713), (100, 263, 897), (167, 379, 1360)],
+    ("NTE INEN 2115", 3): [(15, 80, 313), (30, 134, 514), (45, 182, 711), (50, 197, 776), (60, 225, 897),
+                           (75, 266, 1075), (100, 330, 1369), (112.5, 361, 1516), (125, 390, 1662), (150, 447, 1951),
+                           (200, 553, 2507), (225, 602, 2779), (250, 651, 3048), (300, 742, 3576), (350, 827, 4095),
+                           (400, 908, 4607), (500, 1060, 5607), (630, 1243, 6865), (750, 1400, 7980),
+                           (800, 1465, 8441), (1000, 1713, 10221)],
+}
+FUENTE_PERDIDAS = "Valor referencial cargado en la instalación: verificar con la edición vigente de la norma"
+
+
+def sembrar_base(db: Session, catalogos_ejemplo: bool = True) -> None:
+    """Datos que el sistema necesita para funcionar. Es idempotente: se ejecuta en cada arranque.
+
+    catalogos_ejemplo=False (producción) no carga las estructuras ni los materiales de ejemplo: el catálogo
+    homologado de CNEL EP se importa desde Excel."""
     # Permisos y roles
     perm = {p.codigo: p for p in db.scalars(select(Permiso))}
     for cod, desc in PERMISOS.items():
@@ -103,12 +122,12 @@ def sembrar_base(db: Session) -> None:
     parametros.sembrar(db)
     if db.scalar(select(Usuario).where(Usuario.username == "sistema")) is None:
         db.add(Usuario(username="sistema", nombre="Procesos automáticos del sistema", activo=False))
-    for cod, desc, fases, mn, mx, tipos, banco in ESTRUCTURAS:
+    for cod, desc, fases, mn, mx, tipos, banco in ESTRUCTURAS if catalogos_ejemplo else []:
         if not db.scalar(select(CatalogoEstructura).where(CatalogoEstructura.codigo == cod)):
             db.add(CatalogoEstructura(codigo=cod, descripcion=desc, fases=fases, potencia_min_kva=mn,
                                       potencia_max_kva=mx, tipos_transformador=tipos, permite_banco=banco,
                                       vigente_desde=INICIO))
-    for cod, desc, uni, es_t in MATERIALES:
+    for cod, desc, uni, es_t in MATERIALES if catalogos_ejemplo else []:
         if not db.scalar(select(CatalogoMaterial).where(CatalogoMaterial.codigo == cod)):
             db.add(CatalogoMaterial(codigo=cod, descripcion=desc, unidad=uni, es_transformador=es_t,
                                     vigente_desde=INICIO))
@@ -116,6 +135,12 @@ def sembrar_base(db: Session) -> None:
         if not db.scalar(select(CatalogoActividad).where(CatalogoActividad.codigo == cod)):
             db.add(CatalogoActividad(codigo=cod, descripcion=desc, area=area, evento_transformador=ev,
                                      es_emergencia=emer, vigente_desde=INICIO))
+    for (norma, fases), filas in PERDIDAS_INEN.items():
+        for kva, vacio, carga in filas:
+            cod = f"{norma.replace('NTE ', '').replace(' ', '')}-{kva:g}"
+            if not db.scalar(select(CatalogoPerdidas).where(CatalogoPerdidas.codigo == cod)):
+                db.add(CatalogoPerdidas(codigo=cod, norma=norma, fases=fases, potencia_kva=kva, perdidas_vacio_max_w=vacio,
+                                        perdidas_carga_max_w=carga, fuente=FUENTE_PERDIDAS, vigente_desde=INICIO))
     for cod, nombre in NOMBRES_TIPO.items():
         if not db.scalar(select(TipoIncidente).where(TipoIncidente.codigo == cod)):
             p, palabras = TIPOS.get(cod, (4, {}))
@@ -146,3 +171,41 @@ def asignar(db: Session, usuario: Usuario, roles: list[str], ambitos: list[tuple
                                               Ambito.ref_id == ref)):
             db.add(Ambito(usuario_id=usuario.id, nivel=nivel, ref_id=ref))
     db.flush()
+
+
+def crear_admin_inicial(db: Session, username: str) -> bool:
+    """Primer administrador de producción (debe existir con el mismo nombre en Keycloak / Directorio Activo).
+
+    Solo actúa si no hay ningún administrador activo, así que no sirve para escalar privilegios después."""
+    from app.core import auditoria
+
+    hay_admin = db.scalar(select(UsuarioRol.usuario_id).join(Rol, Rol.id == UsuarioRol.rol_id)
+                          .join(Usuario, Usuario.id == UsuarioRol.usuario_id)
+                          .where(Rol.codigo == "ADMIN", Usuario.activo.is_(True)).limit(1))
+    if hay_admin:
+        return False
+    u = db.scalar(select(Usuario).where(Usuario.username == username))
+    if u is None:
+        u = Usuario(username=username, nombre=username, activo=True)
+        db.add(u)
+        db.flush()
+    u.activo = True
+    asignar(db, u, ["ADMIN"], [("UN", None)])
+    auditoria.registrar(db, "ADMIN_INICIAL", entidad="usuario", entidad_id=u.id, detalle={"username": username})
+    return True
+
+
+if __name__ == "__main__":
+    import logging
+    import os
+    import sys
+
+    from app.db import SessionLocal
+
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout)
+    with SessionLocal() as s:
+        sembrar_base(s, catalogos_ejemplo="--catalogos-ejemplo" in sys.argv)
+        admin = os.environ.get("GT_ADMIN_INICIAL", "").strip()
+        if admin and crear_admin_inicial(s, admin):
+            logging.info("Administrador inicial creado: %s", admin)
+        s.commit()

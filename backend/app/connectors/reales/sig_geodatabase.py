@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import create_engine, text
@@ -97,7 +97,7 @@ class SigGeodatabase:
         params: dict[str, Any] = {}
         if desde is not None and cfg.get("fecha_edicion"):
             sql += f" WHERE {_ident(cfg['fecha_edicion'])} > :desde"
-            params["desde"] = desde.astimezone(timezone.utc).replace(tzinfo=None)
+            params["desde"] = desde.astimezone(UTC).replace(tzinfo=None)
         with self.engine.connect() as c:
             c.execute(text("SET TRANSACTION READ ONLY") if self.dialecto == "oracle" else text("SELECT 1"))
             return [dict(r._mapping) for r in c.execute(text(sql), params)]
@@ -106,7 +106,7 @@ class SigGeodatabase:
     def _fecha(v):
         if v is None:
             return None
-        return v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v
+        return v.replace(tzinfo=UTC) if v.tzinfo is None else v
 
     def _categoria(self, valor: Any) -> str:
         v = str(valor or "").strip().upper()

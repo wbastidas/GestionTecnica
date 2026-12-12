@@ -36,7 +36,8 @@ def aplicar(conn: Connection) -> None:
                 f"CREATE TRIGGER `{nombre}` BEFORE {op} ON `{t}` FOR EACH ROW "
                 f"SET NEW.geom = IF(NEW.lat IS NULL OR NEW.lon IS NULL, NULL, "
                 f"ST_PointFromText(CONCAT('POINT(', NEW.lon, ' ', NEW.lat, ')'), 4326))"))
-        conn.execute(text(f"UPDATE `{t}` SET geom = ST_PointFromText(CONCAT('POINT(', lon, ' ', lat, ')'), 4326) "
+        # `t` sale de la lista fija TABLAS_ESPACIALES, nunca de datos del usuario
+        conn.execute(text(f"UPDATE `{t}` SET geom = ST_PointFromText(CONCAT('POINT(', lon, ' ', lat, ')'), 4326) "  # nosec B608
                           f"WHERE lat IS NOT NULL AND geom IS NULL"))
         existe_idx = conn.execute(text(
             "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() "

@@ -9,7 +9,7 @@ Plataforma web para la gestión de activos y operaciones de distribución: traza
 Requisitos: Docker 24 o superior con Compose v2, y 6 GB de RAM libres.
 
 ```bash
-./infra/generar-env.sh          # crea .env con claves aleatorias (una sola vez)
+./infra/generar-env.sh          # crea .env y las claves de cifrado (una sola vez; después solo agrega variables nuevas)
 docker compose up -d --build    # construye y levanta todos los servicios
 ```
 
@@ -41,16 +41,21 @@ Para cambiar de modo, edite `.env` y ejecute `docker compose up -d api`.
 | `keycloak` | Keycloak 26 | Identidad, doble factor obligatorio, federación con el Directorio Activo |
 | `whatsapp-reader` | Playwright (Chromium) | Lector de grupos de WhatsApp, solo lectura (modo simulado por defecto) |
 | `clamav` | ClamAV (perfil `antivirus`) | Antivirus de archivos subidos; obligatorio en producción |
+| `prometheus`, `grafana` | perfil `monitoreo` | Métricas, alertas y tablero de operación (solo en 127.0.0.1) |
+
+MariaDB y MinIO cifran los datos en reposo. Las bases solo son accesibles desde la API, las tareas y Keycloak, y el lector de WhatsApp solo ve a la API (ver [Arquitectura](docs/arquitectura.md)).
+
+**Respaldos:** `infra/respaldo.sh completo | incremental | minio | probar` (cifrados; incremental horario para un RPO de 1 hora). Detalle y cron en [Operación](docs/operacion.md).
 
 ## Módulos y pantallas
 
 | Módulo | Pantallas |
 | --- | --- |
-| 1. Trazabilidad de transformadores | Inventario, ficha con línea de tiempo e historial de ubicaciones (consulta “tal como estaba en” una fecha), ingreso a bodega (asistente), movimientos por revisar, bajas con doble aprobación |
+| 1. Trazabilidad de transformadores | Inventario, ficha con línea de tiempo, historial de ubicaciones (consulta “tal como estaba en” una fecha) y pérdidas frente a NTE INEN 2114/2115; asistentes de ingreso, instalación, retiro, mediciones y baja (también sin conexión); movimientos por revisar; bajas con doble aprobación |
 | 1B. Sincronización SIG | Alarmas con plazos y escalamiento, solicitudes al Área SIG, ejecuciones de la verificación |
 | 2. Cargabilidad | Bandas de carga por transformador, curvas horarias y evaluación térmica (IEEE C57.91) |
 | 3. Riesgo de falla | Matriz 5×5, factores, tendencia; termografías (NETA) |
-| 4. Reporte diario | Formulario móvil sin conexión, con GPS y fotos; revisión y aprobación; PDF; OT; seguridad industrial |
+| 4. Reporte diario | Formulario móvil sin conexión, con GPS, fotos, lectura del código del poste con la cámara y firma del jefe de guardia; revisión y aprobación; PDF; OT; seguridad industrial |
 | 5. Horas extras | Solicitud armada con OT, reporte diario, GPS Hunter y ADMS; alertas; aprobación jefe/director; exportación a Talento Humano |
 | 6. Centro de incidentes | Formulario de guardias (sin conexión), bandeja única con mapa, tablero, estado del lector de WhatsApp |
 | Administración | Usuarios, roles y ámbito; parámetros con doble aprobación; catálogos con vigencia (importación Excel); conectores; auditoría con verificación de integridad |
@@ -74,8 +79,11 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && pytest                                   # unitarias y de flujo (SQLite temporal)
+GT_PRUEBAS_DATABASE_URL='mysql+pymysql://…' pytest      # las mismas pruebas sobre MariaDB 11.4 real
 python infra/pruebas/prueba_integral.py https://localhost   # contra el sistema levantado (pasa por Nginx y el WAF)
 ```
+
+La integración continua (`.github/workflows/ci.yml`) corre además Ruff, Bandit, pip-audit, npm audit, Semgrep y Trivy.
 
 La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS por el WAF, CSRF, la carga y descarga de fotos por URL firmada, el ciclo de atención de incidentes con segregación de funciones, el reporte diario, la aprobación de horas extras, la doble aprobación de parámetros, la importación de catálogos y la integridad de la auditoría.
 
@@ -87,3 +95,4 @@ La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS
 - [Lector de WhatsApp](docs/lector-whatsapp.md)
 - [Puesta en producción y operación](docs/operacion.md)
 - [Supuestos y preguntas abiertas](docs/preguntas-abiertas.md)
+- [Matriz de cumplimiento de los requerimientos](docs/cumplimiento.md)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import random
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from app.connectors.base import (
@@ -19,8 +19,8 @@ from app.connectors.base import (
     SigTransformadorReg,
 )
 from app.connectors.simulado.mundo import (
-    TZ,
     CATEGORIAS,
+    TZ,
     Mundo,
     curva,
     energia_real_por_categoria,
@@ -36,7 +36,7 @@ from app.connectors.simulado.mundo import (
     wkt,
 )
 
-FECHA_BASE_SIG = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
+FECHA_BASE_SIG = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 
 
 class SigSimulado:
@@ -128,7 +128,7 @@ def _jornada(cuadrilla: str, dia: date) -> tuple:
     """OT del día de una cuadrilla (determinista)."""
     m = mundo()
     c = next(x for x in m.cuadrillas if x.codigo == cuadrilla)
-    r = random.Random(semilla("jornada", cuadrilla, dia.isoformat()))
+    r = random.Random(semilla("jornada", cuadrilla, dia.isoformat()))  # nosec B311 — datos ficticios reproducibles, no es criptografía
     postes = [p for p in m.postes if m.alim_por_codigo[p.alimentador].zona == c.zona]
     t = datetime(dia.year, dia.month, dia.day, 8, 0, tzinfo=TZ)
     ots = []
@@ -161,9 +161,9 @@ class OTSimulado:
     nombre = "ot"
 
     def _a_reg(self, c, o) -> OTReg:
-        ahora = datetime.now(timezone.utc)
-        fin = o["fin"].astimezone(timezone.utc)
-        ini = o["inicio"].astimezone(timezone.utc)
+        ahora = datetime.now(UTC)
+        fin = o["fin"].astimezone(UTC)
+        ini = o["inicio"].astimezone(UTC)
         estado = "CERRADA" if fin < ahora else ("EN_EJECUCION" if ini < ahora else "ASIGNADA")
         p = o["poste"]
         return OTReg(o["id_origen"], o["tipo"], "COMERCIAL" if c.tipo == "COMERCIAL" else "DISTRIBUCION", estado,
@@ -280,7 +280,7 @@ class AdmsSimulado:
             p = potencia_desde_energia(e, t) * (1 + self.PERDIDAS)
             fp = 0.93 - 0.03 * math.cos(2 * math.pi * (t.hour - 14) / 24)
             q = p * math.tan(math.acos(fp))
-            res.append(MedicionHoraria(t.astimezone(timezone.utc), round(p, 2), round(q, 2)))
+            res.append(MedicionHoraria(t.astimezone(UTC), round(p, 2), round(q, 2)))
         return res
 
     def medicion_transformador(self, codigo_sig, desde, hasta):
@@ -290,7 +290,7 @@ class AdmsSimulado:
         for t in horas_locales(desde, hasta):
             e = energia_real_por_categoria(tr, m, t.month)
             p = potencia_desde_energia(e, t)
-            res.append(MedicionHoraria(t.astimezone(timezone.utc), round(p, 2), round(p * 0.4, 2)))
+            res.append(MedicionHoraria(t.astimezone(UTC), round(p, 2), round(p * 0.4, 2)))
         return res
 
     def eventos(self, desde, hasta):
@@ -298,7 +298,7 @@ class AdmsSimulado:
         res = []
         d = desde.astimezone(TZ).date()
         while d <= hasta.astimezone(TZ).date():
-            r = random.Random(semilla("adms", d.isoformat()))
+            r = random.Random(semilla("adms", d.isoformat()))  # nosec B311 — datos ficticios reproducibles, no es criptografía
             for k in range(r.randint(2, 5)):
                 a = r.choice(m.alimentadores)
                 ini = datetime(d.year, d.month, d.day, r.randint(0, 23), r.randint(0, 59), tzinfo=TZ)
@@ -306,8 +306,8 @@ class AdmsSimulado:
                 tipo = r.choice(["SALIDA", "MANIOBRA", "MANIOBRA"])
                 dur = timedelta(minutes=r.randint(10, 180))
                 res.append(EventoAdmsReg(
-                    f"ADMS-{d:%Y%m%d}-{k}", tipo, a.codigo_sig, ini.astimezone(timezone.utc),
-                    (ini + dur).astimezone(timezone.utc), f"{tipo.capitalize()} en {a.nombre}", operador,
+                    f"ADMS-{d:%Y%m%d}-{k}", tipo, a.codigo_sig, ini.astimezone(UTC),
+                    (ini + dur).astimezone(UTC), f"{tipo.capitalize()} en {a.nombre}", operador,
                     [{"hora": (ini + timedelta(minutes=5)).isoformat(), "accion": "Apertura de reconectador"},
                      {"hora": (ini + dur).isoformat(), "accion": "Cierre y normalización"}],
                     r.randint(50, 1500) if tipo == "SALIDA" else None))
@@ -316,7 +316,7 @@ class AdmsSimulado:
 
     def salidas_activas(self):
         m = mundo()
-        ahora = datetime.now(timezone.utc)
+        ahora = datetime.now(UTC)
         a = m.alimentadores[2]
         return [EventoAdmsReg(f"ADMS-ACTIVA-{ahora:%Y%m%d}", "SALIDA", a.codigo_sig, ahora - timedelta(hours=1), None,
                               f"Salida de {a.nombre} por falla (simulada)", "operador1", [], 820)]
@@ -331,4 +331,4 @@ class ComercialSimulado:
         return [(c.codigo_unico, round(c.kwh_mes * est, 1)) for c in mundo().clientes]
 
     def temperaturas(self, estacion, desde, hasta):
-        return [(t.astimezone(timezone.utc), temperatura(estacion, t)) for t in horas_locales(desde, hasta)]
+        return [(t.astimezone(UTC), temperatura(estacion, t)) for t in horas_locales(desde, hasta)]

@@ -32,7 +32,7 @@ El lector informa su estado (`CONECTADO`, `REQUIERE_QR`, `DESCONECTADO`, `ERROR`
 
 ## Ajuste de selectores
 
-WhatsApp Web cambia su página con el tiempo. Los selectores se pueden ajustar sin reconstruir la imagen, con las variables `SEL_QR`, `SEL_LISTA`, `SEL_CHAT`, `SEL_MENSAJE`, `SEL_META` y `SEL_TEXTO` (ver `whatsapp-reader/lector.py`). Recomendación: una prueba diaria que confirme que se leyeron mensajes.
+WhatsApp Web cambia su página con el tiempo. Los selectores se pueden ajustar sin reconstruir la imagen, con las variables `SEL_QR`, `SEL_LISTA`, `SEL_CHAT`, `SEL_MENSAJE`, `SEL_META` y `SEL_TEXTO` (ver `whatsapp-reader/lector.py`). La prueba diaria es automática: si el lector figura conectado pero no entregó mensajes en `inc.lector_sin_mensajes_h` horas (24 por defecto), se avisa a los administradores una vez al día, porque suele significar que cambiaron los selectores.
 
 ## Protección de datos
 

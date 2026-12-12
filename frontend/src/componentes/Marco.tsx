@@ -22,6 +22,7 @@ import { descartar, pendientes, sincronizar, type Pendiente } from '../lib/bande
 import { fechaHora } from '../lib/formato';
 import { useDatos, useEnLinea } from '../lib/hooks';
 import { useSesion } from '../lib/sesion';
+import { aplicarTema, temaGuardado, TEMAS, type Tema } from '../lib/tema';
 
 interface Entrada {
   texto: string;
@@ -81,6 +82,8 @@ export default function Marco({ children }: { children: ReactNode }) {
   const [colapsado, setColapsado] = useState(window.innerWidth < 900);
   const [notifAbierto, setNotifAbierto] = useState(false);
   const [perfilAbierto, setPerfilAbierto] = useState(false);
+  const [temaAbierto, setTemaAbierto] = useState(false);
+  const [tema, setTema] = useState<Tema>(temaGuardado);
   const [cola, setCola] = useState<Pendiente[]>([]);
   const [colaAbierta, setColaAbierta] = useState(false);
   const refNotif = useRef<any>(null);
@@ -89,11 +92,11 @@ export default function Marco({ children }: { children: ReactNode }) {
   const [noLeidas, setNoLeidas] = useState(usuario?.notificaciones_no_leidas ?? 0);
 
   useEffect(() => {
-    const f = () => void pendientes().then(setCola);
+    const f = () => void pendientes().then((l) => setCola(l.filter((p) => !p.usuario || p.usuario === usuario?.username)));
     f();
     window.addEventListener('bandeja-cambio', f);
     return () => window.removeEventListener('bandeja-cambio', f);
-  }, []);
+  }, [usuario?.username]);
 
   useEffect(() => {
     const t = setInterval(async () => {
@@ -198,7 +201,17 @@ export default function Marco({ children }: { children: ReactNode }) {
       <Popover open={perfilAbierto} opener={refPerfil.current} onClose={() => setPerfilAbierto(false)} placement="Bottom">
         <List headerText={usuario?.nombre}>
           <ListItemStandard description={usuario?.roles.join(', ')}>{usuario?.username}</ListItemStandard>
+          <ListItemStandard icon="palette" onClick={() => { setPerfilAbierto(false); setTemaAbierto(true); }}>Tema: {TEMAS[tema]}</ListItemStandard>
           <ListItemStandard icon="log" onClick={() => void salir()}>Cerrar sesión</ListItemStandard>
+        </List>
+      </Popover>
+
+      <Popover open={temaAbierto} opener={refPerfil.current} onClose={() => setTemaAbierto(false)} placement="Bottom" headerText="Tema de la aplicación">
+        <List selectionMode="Single" onSelectionChange={(e: any) => {
+          const t = e.detail.selectedItems[0]?.dataset.tema as Tema;
+          if (t) { aplicarTema(t); setTema(t); setTemaAbierto(false); }
+        }}>
+          {(Object.keys(TEMAS) as Tema[]).map((t) => <ListItemStandard key={t} data-tema={t} selected={t === tema}>{TEMAS[t]}</ListItemStandard>)}
         </List>
       </Popover>
 

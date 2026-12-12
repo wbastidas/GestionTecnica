@@ -57,3 +57,22 @@ class TipoIncidente(Base):
     palabras_clave: Mapped[list[str]] = mapped_column(JSON)
     vigente_desde: Mapped[date] = mapped_column(Date)
     vigente_hasta: Mapped[date | None] = mapped_column(Date)
+
+
+class CatalogoPerdidas(Base):
+    """Pérdidas máximas admisibles de transformadores de distribución (NTE INEN 2114 monofásicos, 2115 trifásicos).
+
+    Se compara con las pérdidas del protocolo de fábrica de cada equipo. Los valores se cargan o corrigen con el
+    importador de Excel a partir de la edición vigente de cada norma."""
+
+    __tablename__ = "catalogo_perdidas"
+    id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(40), unique=True)  # p. ej. INEN2114-25
+    norma: Mapped[str] = mapped_column(String(40))  # NTE INEN 2114 / NTE INEN 2115
+    fases: Mapped[int]
+    potencia_kva: Mapped[float] = mapped_column(Numeric(8, 2))
+    perdidas_vacio_max_w: Mapped[float] = mapped_column(Numeric(10, 1))
+    perdidas_carga_max_w: Mapped[float] = mapped_column(Numeric(10, 1))
+    fuente: Mapped[str | None] = mapped_column(String(200))
+    vigente_desde: Mapped[date] = mapped_column(Date)
+    vigente_hasta: Mapped[date | None] = mapped_column(Date)

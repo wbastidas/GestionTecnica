@@ -22,13 +22,15 @@ Internet / red CNEL
 whatsapp-reader ──HMAC──► api /api/internal/whatsapp (red interna, nunca expuesto por Nginx)
 ```
 
+**Redes.** Solo Nginx publica puertos. `interna` (Nginx, API, Keycloak, MinIO, antivirus, Prometheus), `datos` (MariaDB, Redis y MinIO, solo para la API, las tareas y Keycloak) y `lector` (lector ↔ API) no tienen salida a Internet. La API, las tareas y Keycloak salen por `publica` hacia los sistemas de CNEL; el lector sale por su propia red `salida-lector`, así que no ve ningún otro servicio.
+
 ## Backend (`backend/`)
 
 - `app/api/`: rutas REST por módulo (`transformadores`, `sig`, `analitica`, `operaciones`, `horas_extras`, `incidentes`, `admin`, `inicio`, `archivos`, `auth`).
 - `app/services/`: reglas de negocio (máquina de estados del transformador, verificación SIG, cálculo térmico, índice de riesgo, intérprete de mensajes, armado de horas extras…).
 - `app/connectors/`: interfaz común con dos implementaciones, `simulado/` (datos ficticios y deterministas) y `reales/` (geodatabase y servicios web). Se elige por conector con `GT_CONECTOR_*`.
 - `app/security/`: sesiones del lado del servidor (BFF), OIDC con PKCE, permisos y ámbito de datos, CSRF.
-- `app/core/`: auditoría encadenada, archivos (MinIO o disco local), parámetros, esquema específico de MariaDB.
+- `app/core/`: auditoría encadenada, archivos (MinIO o disco local, con cifrado SSE), parámetros, esquema específico de MariaDB, métricas de Prometheus (peticiones, duración y estado de conectores, lector, alarmas e incidentes).
 - `app/tasks/`: Celery (planificación en hora de Guayaquil).
 - `alembic/`: migraciones. La migración inicial crea las tablas y aplica las funciones propias de MariaDB.
 
@@ -58,7 +60,10 @@ Segregación de funciones aplicada en el servidor:
 
 React 19 con UI5 Web Components (tema SAP Horizon), en español de Ecuador. Es una PWA instalable:
 - Service worker (Workbox) con precarga de la aplicación y caché de catálogos para trabajar sin señal.
-- Bandeja de salida en IndexedDB: el reporte diario, los incidentes del formulario de guardias y sus fotos se guardan en el teléfono y se envían al volver la conexión. El servidor es idempotente por `client_uuid`.
+- Bandeja de salida en IndexedDB: el reporte diario (con la firma del jefe de guardia), los eventos de transformador, los incidentes del formulario de guardias y sus fotos se guardan en el teléfono y se envían al volver la conexión. Cada pendiente pertenece al usuario que lo creó. El servidor es idempotente por `client_uuid`.
+- Cámara: fotos con GPS y lectura del código del poste (código de barras o QR) con ZXing.
+- Asistentes (patrón Wizard de Fiori) para ingreso a bodega, instalación, retiro, mediciones y baja.
+- Tema claro, oscuro o de alto contraste, a elección del usuario o según el dispositivo.
 - Mapas con MapLibre GL; la fuente de teselas se configura con `GT_MAPA_TESELAS_URL` (puede ser un servidor propio de CNEL).
 - Las fuentes tipográficas se sirven desde el propio servidor (sin CDN externos) para cumplir la CSP.
 
@@ -72,4 +77,5 @@ React 19 con UI5 Web Components (tema SAP Horizon), en español de Ecuador. Es u
 | Eventos ADMS | cada 5 min |
 | Cargabilidad y riesgo del mes anterior | día 2 a las 03:00 |
 | Solicitudes de horas extras del día | 23:40 |
-| Vigilancia del lector de WhatsApp | cada 5 min |
+| Vigilancia del lector de WhatsApp (latido y mensajes recibidos en el día) | cada 5 min |
+| Conservación de datos personales de incidentes cerrados | 03:30 diaria |

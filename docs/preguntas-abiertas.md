@@ -12,6 +12,9 @@
 | Umbrales (carga, riesgo, plazos de alarmas, prioridades) | Valores de los requerimientos | *Administración → Parámetros* (doble aprobación) |
 | Mapa base | OpenStreetMap | `GT_MAPA_TESELAS_URL` |
 | MinIO | Imagen comunitaria `pgsty/minio` | `MINIO_IMAGE` |
+| Pérdidas máximas NTE INEN 2114/2115 | Tabla de referencia cargada al iniciar; **verificar con la edición vigente** de cada norma | *Administración → Catálogos → Pérdidas máximas* |
+| Conservación de datos personales | 730 días después del cierre del incidente | parámetro `datos.conservacion_contacto_dias` |
+| Hurto y siniestro | Los registra quien encuentra el hecho (cuadrilla, bodega) o el jefe; otra persona revisa el movimiento | permisos `trafo.campo`, `trafo.ingreso`, `trafo.aprobar_movimiento` o `trafo.excepcion` |
 
 ## Preguntas abiertas (sección 16 de los requerimientos)
 
@@ -24,3 +27,10 @@
 - [ ] Catálogo de estructuras de CNEL EP en formato digital.
 - [ ] Cantidad de transformadores, clientes y usuarios de la UN Milagro (dimensionamiento).
 - [ ] Régimen laboral aplicable a cada grupo para las horas extras.
+
+## Preguntas surgidas en la implementación
+
+- [ ] Plazo de conservación de teléfonos y nombres de reclamantes según la política documental de CNEL. El mensaje original de WhatsApp no se modifica nunca (requerimiento de trazabilidad), así que el plazo de borrado de esos datos choca con esa regla: ¿se conserva el mensaje completo, o se borra al vencer el plazo con una excepción aprobada por Jurídico?
+- [ ] Valores oficiales de pérdidas máximas de NTE INEN 2114 y 2115 en su edición vigente.
+- [ ] ¿CNEL usa HashiCorp Vault u otro gestor de secretos, y un SIEM (Wazuh) ya operativo al que enviar los registros?
+- [ ] ¿Qué países se bloquean, si se activa el bloqueo, y si habrá un CDN delante del proxy?

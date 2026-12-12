@@ -9,10 +9,18 @@ export interface Pendiente {
   descripcion: string;
   ruta: string; // ruta de la API
   cuerpo: any;
-  fotos: { clave: string; campo: string; tipo?: string; lat?: number; lon?: number; precision?: number }[];
+  fotos: { clave: string; campo: string; tipo?: string; bucket?: string; lat?: number; lon?: number; precision?: number }[];
   creado: string;
   intentos: number;
   error?: string;
+  usuario?: string; // quien lo creó: solo se envía con su propia sesión
+}
+
+// Usuario de la sesión actual. Un pendiente nunca se envía con la sesión de otra persona que use el mismo teléfono.
+let usuarioActual: string | null = null;
+export function fijarUsuario(username: string | null) {
+  usuarioActual = username;
+  if (username) void sincronizar();
 }
 
 let _db: Promise<IDBPDatabase> | null = null;
@@ -31,8 +39,8 @@ export async function guardarFoto(clave: string, archivo: Blob) {
   await (await bd()).put('fotos', archivo, clave);
 }
 
-export async function encolar(p: Omit<Pendiente, 'creado' | 'intentos'>) {
-  await (await bd()).put('pendientes', { ...p, creado: new Date().toISOString(), intentos: 0 });
+export async function encolar(p: Omit<Pendiente, 'creado' | 'intentos' | 'usuario'>) {
+  await (await bd()).put('pendientes', { ...p, usuario: usuarioActual ?? undefined, creado: new Date().toISOString(), intentos: 0 });
   avisar();
 }
 
@@ -70,8 +78,8 @@ async function subirFotos(p: Pendiente, db: IDBPDatabase): Promise<Record<string
     const blob: Blob | undefined = await db.get('fotos', f.clave);
     if (!blob) continue;
     const fd = new FormData();
-    fd.append('archivo', blob, f.clave + '.jpg');
-    fd.append('bucket', p.tipo === 'INCIDENTE' ? 'incidentes-media' : 'fotos-activos');
+    fd.append('archivo', blob, f.clave + (blob.type === 'image/png' ? '.png' : '.jpg'));
+    fd.append('bucket', f.bucket ?? (p.tipo === 'INCIDENTE' ? 'incidentes-media' : 'fotos-activos'));
     if (f.lat !== undefined) fd.append('lat', String(f.lat));
     if (f.lon !== undefined) fd.append('lon', String(f.lon));
     if (f.precision !== undefined) fd.append('precision_m', String(f.precision));
@@ -99,12 +107,13 @@ function reemplazar(obj: any, ids: Record<string, number>): any {
 let enCurso = false;
 /** Envía todo lo pendiente. Devuelve cuántos se enviaron. */
 export async function sincronizar(): Promise<number> {
-  if (enCurso || !navigator.onLine) return 0;
+  if (enCurso || !navigator.onLine || !usuarioActual) return 0;
   enCurso = true;
   let n = 0;
   try {
     const db = await bd();
     for (const p of (await db.getAll('pendientes')) as Pendiente[]) {
+      if (p.usuario && p.usuario !== usuarioActual) continue;
       try {
         const ids = await subirFotos(p, db);
         const { __enviar, ...cuerpo } = p.cuerpo ?? {};

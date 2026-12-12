@@ -28,5 +28,8 @@ celery.conf.update(
         "horas-extras": {"task": "app.tasks.tareas.horas_extras_del_dia", "schedule": crontab(hour=23, minute=40)},
         # Módulo 6: vigilancia del lector de WhatsApp
         "lector-whatsapp": {"task": "app.tasks.tareas.vigilar_lector", "schedule": crontab(minute="*/5")},
+        # Protección de datos: anonimiza contactos de incidentes cerrados fuera del plazo de conservación
+        "conservacion-datos": {"task": "app.tasks.tareas.conservar_datos_personales",
+                               "schedule": crontab(hour=3, minute=30)},
     },
 )

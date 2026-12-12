@@ -209,7 +209,7 @@ def _telefono(r: random.Random) -> str:
 
 @lru_cache(maxsize=2)
 def mundo(semilla_base: int = 2026, trafos_por_alimentador: int = 48) -> Mundo:
-    r = random.Random(semilla_base)
+    r = random.Random(semilla_base)  # nosec B311 — datos ficticios reproducibles, no es criptografía
     zonas = [
         ZonaM("MIL-U", "Milagro Urbano", (-2.1330, -79.5920), "Milagro",
               ["La Lolita", "Las Piñas", "Los Pinos", "Centro", "Bellavista", "San Miguel", "Las Damas",

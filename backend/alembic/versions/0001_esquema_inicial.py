@@ -5,7 +5,6 @@ Revises:
 Create Date: 2026-12-12
 """
 from alembic import op
-
 from app.core import esquema_mariadb
 from app.db import Base
 

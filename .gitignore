@@ -1,5 +1,11 @@
 # Secretos y configuración local
 .env
+# Claves de cifrado en reposo de MariaDB (las genera infra/generar-env.sh)
+infra/mariadb/claves/
+# Respaldos locales
+respaldos/
+# Archivos locales de desarrollo (sin MinIO)
+backend/datos-locales/
 *.pem
 *.key
 infra/certs/

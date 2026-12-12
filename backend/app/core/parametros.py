@@ -60,6 +60,11 @@ PARAMETROS_POR_DEFECTO: dict[str, tuple[Any, str, str]] = {
     "inc.dias_recurrencia": (30, "Días para considerar reclamos recurrentes del mismo punto", "INC"),
     "inc.lector_intervalo_min": (3, "Intervalo de lectura de WhatsApp (min)", "INC"),
     "inc.lector_sin_latido_min": (10, "Minutos sin latido del lector para alertar", "INC"),
+    "inc.lector_sin_mensajes_h": (24, "Horas sin mensajes nuevos con el lector conectado: posible cambio de WhatsApp Web "
+                                      "(prueba diaria del lector)", "INC"),
+    # Protección de datos personales (LOPDP): plazo de conservación del contacto del reclamante
+    "datos.conservacion_contacto_dias": (730, "Días después del cierre de un incidente para anonimizar el nombre y el "
+                                              "teléfono del reclamante (0 = no anonimizar)", "DATOS"),
     "inc.palabras_riesgo": (["cable caido", "cable en el suelo", "incendio", "fuego", "chispa", "chisporroteo",
                              "explosion", "exploto", "humo", "electrocut", "poste caido", "llamas"],
                             "Palabras de riesgo (prioridad crítica)", "INC"),

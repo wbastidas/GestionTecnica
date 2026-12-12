@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -132,9 +132,9 @@ def sembrar_demo(db: Session, dias_ot: int = 7, calcular: bool = True) -> None:
     sembrar_incidentes(db, m, creados)
     db.commit()
     # Horas extras armadas automáticamente con la evidencia de los últimos días
+    from app.core.utilidades import a_local
     from app.models import SolicitudHE
     from app.services import horas_extras
-    from app.core.utilidades import a_local
 
     if not db.scalar(select(SolicitudHE.id).limit(1)):
         for d in range(1, min(dias_ot, 4)):

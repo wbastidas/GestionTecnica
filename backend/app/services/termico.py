@@ -63,7 +63,7 @@ def evaluar(k_carga: list[float], temp_amb: list[float], p: ParamTermicos, dt_h:
     k_med = sum(k_carga) / len(k_carga)
     d_to = ultima(k_med)
     hs, fs = [], []
-    for k, ta in zip(k_carga, temp_amb):
+    for k, ta in zip(k_carga, temp_amb, strict=False):
         k = max(k, 0.0)
         d_to = d_to + (ultima(k) - d_to) * a
         d_h = p.gradiente_punto_caliente_c * k ** (2 * m)

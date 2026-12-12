@@ -13,6 +13,7 @@ from app.models import (
     CatalogoActividad,
     CatalogoEstructura,
     CatalogoMaterial,
+    CatalogoPerdidas,
     Cliente,
     ClienteTransformador,
     IndiceRiesgo,
@@ -111,7 +112,7 @@ def mapa(lat_min: float = Query(...), lat_max: float = Query(...), lon_min: floa
 
 
 CATALOGOS = {"estructuras": CatalogoEstructura, "materiales": CatalogoMaterial, "actividades": CatalogoActividad,
-             "tipos-incidente": TipoIncidente}
+             "tipos-incidente": TipoIncidente, "perdidas-inen": CatalogoPerdidas}
 
 
 @router.get("/catalogos/{tipo}")

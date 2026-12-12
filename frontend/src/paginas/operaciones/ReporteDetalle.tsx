@@ -54,6 +54,8 @@ export default function ReporteDetalle() {
               additionalTextState={i.confirmado_en ? 'Positive' : 'Critical'} icon="employee">{i.nombres}</ListItemStandard>
           ))}
         </List>
+        {r.firma_url && <div style={{ marginTop: 8 }}><Label>Firma del jefe de guardia</Label><br />
+          <img src={r.firma_url} alt="Firma del jefe de guardia" style={{ maxWidth: 260, border: '1px solid var(--sapList_BorderColor)', borderRadius: 6, background: '#fff' }} /></div>}
       </Seccion>
       <Seccion titulo={`Actividades (${r.actividades.length})`}>
         <Tabla filas={Math.min(12, Math.max(3, r.actividades.length))} datos={r.actividades} columnas={[

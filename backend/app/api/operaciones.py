@@ -10,11 +10,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.util import fila, paginar
-from app.core import auditoria
+from app.core import archivos, auditoria
 from app.core.utilidades import fin_dia_local, inicio_dia_local, no_encontrado, prohibido
 from app.db import ahora, get_db
 from app.models import (
     OT,
+    Archivo,
     CatalogoActividad,
     CatalogoMaterial,
     Cuadrilla,
@@ -26,7 +27,8 @@ from app.models import (
 )
 from app.schemas.operaciones import DecisionReporte, InspeccionIn, ReporteIn
 from app.security.deps import Contexto, contexto, requiere
-from app.services import ingesta, reporte_diario as srv
+from app.services import ingesta
+from app.services import reporte_diario as srv
 
 router = APIRouter(tags=["Módulo 4 — Reporte diario y OT"])
 
@@ -126,6 +128,8 @@ def _reporte(db: Session, r: ReporteDiario) -> dict:
                                     "transformador_serie": m.transformador_serie})
         d["actividades"].append(x)
     d["creado_por_nombre"] = db.get(Usuario, r.creado_por).nombre
+    firma = db.get(Archivo, r.firma_archivo_id) if r.firma_archivo_id else None
+    d["firma_url"] = archivos.url_firmada(firma) if firma and not firma.anulado else None
     return d
 
 

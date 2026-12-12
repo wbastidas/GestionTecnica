@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ErrorApi, get, post } from './api';
+import { fijarUsuario } from './bandeja';
 
 export interface Usuario {
   id: number;
@@ -47,11 +48,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('sesion-expirada', f);
   }, [recargar]);
 
+  useEffect(() => fijarUsuario(usuario?.username ?? null), [usuario]);
+
   const tiene = useCallback((...p: string[]) => !!usuario && p.some((x) => usuario.permisos.includes(x)), [usuario]);
 
   const salir = useCallback(async () => {
     const r = await post<{ redirigir: string | null }>('/auth/logout');
     setUsuario(null);
+    // Las respuestas de la API guardadas para trabajar sin señal no quedan para el siguiente usuario del equipo
+    if ('caches' in window) await caches.delete('api-referencia').catch(() => false);
     if (r.redirigir) window.location.href = r.redirigir;
   }, []);
 

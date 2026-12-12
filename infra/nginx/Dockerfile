@@ -13,4 +13,5 @@ FROM owasp/modsecurity-crs:nginx-alpine
 COPY --from=web /web/dist /usr/share/nginx/html
 COPY infra/nginx/default.conf.template /etc/nginx/templates/conf.d/default.conf.template
 COPY infra/nginx/includes/ /etc/nginx/templates/includes/
+COPY infra/nginx/paises-bloqueados.conf /etc/nginx/gt/paises-bloqueados.conf
 COPY infra/nginx/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf /opt/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf

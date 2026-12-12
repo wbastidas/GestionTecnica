@@ -28,7 +28,8 @@ export function pct(v?: number | null, dec = 0): string {
 
 export function etiqueta(v?: string | null): string {
   if (!v) return '—';
-  const t = v.replace(/_/g, ' ').toLowerCase();
+  // Los códigos no llevan tildes; toda palabra terminada en -ción o -sión (singular) sí: MEDICION → Medición
+  const t = v.replace(/_/g, ' ').toLowerCase().replace(/([cs])ion\b/g, '$1ión');
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import logging
 import secrets
 import time
@@ -11,7 +12,8 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from jose import jwt
+import jwt
+from jwt import PyJWKSet
 
 from app.config import get_settings
 from app.security.sesiones import Sesion
@@ -57,6 +59,27 @@ def _claves() -> dict:
     return _jwks["keys"]
 
 
+def _clave_de(token: str):
+    """Clave pública de Keycloak con la que se firmó el token (por "kid"); si no está, recarga una vez (rotación)."""
+    kid = jwt.get_unverified_header(token).get("kid")
+    for _intento in range(2):
+        for k in PyJWKSet.from_dict(_claves()).keys:
+            if k.key_id == kid and k.public_key_use in (None, "sig"):
+                return k.key
+        _jwks["keys"] = None
+    raise ValueError("El token está firmado con una clave desconocida")
+
+
+def _verificar_at_hash(claims: dict[str, Any], access_token: str | None) -> None:
+    """OpenID Connect: at_hash = mitad izquierda del SHA-256 del access token, en base64url sin relleno."""
+    if "at_hash" not in claims or not access_token:
+        return
+    resumen = hashlib.sha256(access_token.encode()).digest()
+    esperado = base64.urlsafe_b64encode(resumen[: len(resumen) // 2]).rstrip(b"=").decode()
+    if not hmac.compare_digest(esperado, claims["at_hash"]):
+        raise ValueError("at_hash inválido")
+
+
 def intercambiar_codigo(code: str, verificador: str, nonce: str) -> dict[str, Any]:
     s = get_settings()
     r = httpx.post(_endpoint("token"), data={
@@ -65,8 +88,10 @@ def intercambiar_codigo(code: str, verificador: str, nonce: str) -> dict[str, An
     }, timeout=15)
     r.raise_for_status()
     tokens = r.json()
-    claims = jwt.decode(tokens["id_token"], _claves(), algorithms=["RS256"], audience=s.oidc_client_id,
-                        issuer=s.oidc_issuer.rstrip("/"), access_token=tokens.get("access_token"))
+    claims = jwt.decode(tokens["id_token"], _clave_de(tokens["id_token"]), algorithms=["RS256"],
+                        audience=s.oidc_client_id, issuer=s.oidc_issuer.rstrip("/"), leeway=30,
+                        options={"require": ["exp", "iat", "iss", "aud", "sub"]})
+    _verificar_at_hash(claims, tokens.get("access_token"))
     if claims.get("nonce") != nonce:
         raise ValueError("nonce inválido")
     if s.oidc_exigir_mfa:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import os
 import socket
 import struct
@@ -17,6 +18,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.utilidades import ErrorNegocio
 from app.models import Archivo
+
+log = logging.getLogger("archivos")
 
 BUCKETS = {
     "fotos-activos": {"bloqueo": True},
@@ -45,7 +48,7 @@ def detectar_tipo(datos: bytes) -> str | None:
 def _gps_exif(img: Image.Image) -> tuple[float | None, float | None, datetime | None]:
     try:
         exif = img.getexif()
-    except Exception:
+    except Exception:  # noqa: BLE001 — EXIF de una imagen no confiable: cualquier falla significa "sin GPS"
         return None, None, None
     fecha = None
     raw_fecha = exif.get(306)
@@ -65,7 +68,7 @@ def _gps_exif(img: Image.Image) -> tuple[float | None, float | None, datetime | 
 
     try:
         return _dec(gps[2], gps.get(1, "N")), _dec(gps[4], gps.get(3, "E")), fecha
-    except Exception:
+    except Exception:  # noqa: BLE001 — datos GPS mal formados en la imagen
         return None, None, fecha
 
 
@@ -147,6 +150,16 @@ class _MinIO:
                     from minio.versioningconfig import ENABLED, VersioningConfig
 
                     self.c.set_bucket_versioning(b, VersioningConfig(ENABLED))
+            if s.minio_cifrado:
+                # Cifrado en reposo de cada objeto nuevo (SSE-S3); idempotente en cada arranque
+                from minio.sseconfig import Rule, SSEConfig
+
+                try:
+                    self.c.set_bucket_encryption(b, SSEConfig(Rule.new_sse_s3_rule()))
+                except Exception as e:  # noqa: BLE001
+                    if s.es_produccion:
+                        raise RuntimeError(f"No se pudo activar el cifrado del bucket {b}: {e}") from e
+                    log.warning("Cifrado del bucket %s no disponible: %s", b, e)
 
     def poner(self, bucket, clave, datos, tipo):
         self.c.put_object(bucket, clave, io.BytesIO(datos), len(datos), content_type=tipo)

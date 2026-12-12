@@ -288,11 +288,10 @@ def _hay_explicacion(db: Session, t: Transformador | None, s: SigTransformador, 
                      area: str | None = None) -> bool:
     ref = s.fecha_edicion_sig or s.cambiado_en or ahora()
     desde, hasta = ref - ventana, ref + ventana
-    if t is not None:
-        if db.scalar(select(EventoTransformador.id).where(
-                EventoTransformador.transformador_id == t.id, EventoTransformador.fecha.between(desde, hasta),
-                EventoTransformador.tipo.notin_(["MEDICION", "INSPECCION", "CARGA_INICIAL_SIG"])).limit(1)):
-            return True
+    if t is not None and db.scalar(select(EventoTransformador.id).where(
+            EventoTransformador.transformador_id == t.id, EventoTransformador.fecha.between(desde, hasta),
+            EventoTransformador.tipo.notin_(["MEDICION", "INSPECCION", "CARGA_INICIAL_SIG"])).limit(1)):
+        return True
     poste = db.scalar(select(Poste).where(Poste.codigo_sig == s.poste_codigo_sig)) if s.poste_codigo_sig else None
     if poste is not None:
         q = select(OT.id).where(OT.poste_codigo == poste.codigo, OT.fecha_asignacion.between(desde, hasta))
@@ -350,14 +349,14 @@ def _comparar(db: Session, ej: SyncEjecucion, cambiados, lectura: datetime) -> N
                                                     "sistema": [float(p.lat), float(p.lon)],
                                                     "sig": [float(s.lat), float(s.lon)]})
 
-    for s, r, cambio_atributos in cambiados:
+    for s, _r, cambio_atributos in cambiados:
         t = por_codigo.get(s.codigo_sig) or (por_serie.get(s.serie) if s.serie else None)
-        if s.num_clientes_anterior is not None and s.num_clientes != s.num_clientes_anterior:
-            if not _hay_explicacion(db, None, s, ventana, area="COMERCIAL"):
-                alarma("CLIENTES_CAMBIADOS", s, t,
-                       f"{s.codigo_sig}: los clientes vinculados pasaron de {s.num_clientes_anterior} a "
-                       f"{s.num_clientes} sin OT comercial.",
-                       {"antes": s.num_clientes_anterior, "despues": s.num_clientes})
+        if (s.num_clientes_anterior is not None and s.num_clientes != s.num_clientes_anterior
+                and not _hay_explicacion(db, None, s, ventana, area="COMERCIAL")):
+            alarma("CLIENTES_CAMBIADOS", s, t,
+                   f"{s.codigo_sig}: los clientes vinculados pasaron de {s.num_clientes_anterior} a "
+                   f"{s.num_clientes} sin OT comercial.",
+                   {"antes": s.num_clientes_anterior, "despues": s.num_clientes})
         if t is not None and cambio_atributos and not _hay_explicacion(db, t, s, ventana):
             alarma("CAMBIO_SIG_SIN_OT", s, t,
                    f"El registro {s.codigo_sig} ({t.serie}) cambió en el SIG el "
@@ -436,14 +435,13 @@ def cambiar_estado_alarma(db: Session, ctx, alarma_id: int, estado: str, comenta
     a = db.get(AlarmaSig, alarma_id)
     if a is None:
         raise no_encontrado("Alarma")
-    if a.zona_id or a.alimentador_id:
-        if not ctx.tiene("sig.solicitudes"):  # el analista SIG ve todas
-            ctx.exige_ambito(zona_id=a.zona_id, alimentador_id=a.alimentador_id)
+    if (a.zona_id or a.alimentador_id) and not ctx.tiene("sig.solicitudes"):  # el analista SIG ve todas
+        ctx.exige_ambito(zona_id=a.zona_id, alimentador_id=a.alimentador_id)
     if estado not in TRANSICIONES_ALARMA.get(a.estado, set()):
         raise ErrorNegocio(f"No se puede pasar la alarma de {a.estado} a {estado}", "transicion_invalida")
     if estado == "CERRADA":
         ctx.exige("sig.cerrar")
-        if not (comentario or a.evidencia_cierre) or len((comentario or a.evidencia_cierre or "")) < 10:
+        if not (comentario or a.evidencia_cierre) or len(comentario or a.evidencia_cierre or "") < 10:
             raise ErrorNegocio("El cierre exige evidencia (descripción de la corrección o justificación)")
         ultimo = db.scalar(select(AlarmaHistorial).where(AlarmaHistorial.alarma_id == a.id)
                            .order_by(AlarmaHistorial.id.desc()).limit(1))

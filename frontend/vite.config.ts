@@ -45,7 +45,7 @@ export default defineConfig({
           // Catálogos y red: se leen de caché si no hay señal (formularios de campo sin conexión)
           {
             urlPattern: ({ url }) =>
-              /^\/api\/(catalogos|red\/(zonas|alimentadores|subestaciones)|cuadrillas|mis-ot|incidentes\/tipos|inventario|auth\/yo)/.test(url.pathname),
+              /^\/api\/(catalogos|red\/(zonas|alimentadores|subestaciones)|cuadrillas|mis-ot|ot$|incidentes\/tipos|inventario|auth\/yo|transformadores\/\d+(\/(linea-tiempo|puntos))?$)/.test(url.pathname),
             handler: 'NetworkFirst',
             options: { cacheName: 'api-referencia', networkTimeoutSeconds: 5, expiration: { maxEntries: 200, maxAgeSeconds: 7 * 86400 } },
           },

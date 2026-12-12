@@ -1,4 +1,4 @@
-// Catálogos con vigencia (estructuras, materiales, actividades, tipos de incidente). Importación desde Excel.
+// Catálogos con vigencia (estructuras, materiales, actividades, tipos de incidente, pérdidas INEN). Importación desde Excel.
 import { Button, CheckBox, DynamicPage, DynamicPageTitle, Label, MessageStrip, Option, Select, Title } from '@ui5/webcomponents-react';
 import { useRef, useState } from 'react';
 import { MensajeError, Tabla, useAviso } from '../../componentes/Comunes';
@@ -7,7 +7,7 @@ import { etiqueta, fecha } from '../../lib/formato';
 import { useDatos } from '../../lib/hooks';
 import { useSesion } from '../../lib/sesion';
 
-const TIPOS: Record<string, string> = { estructuras: 'Estructuras', materiales: 'Materiales', actividades: 'Actividades del reporte diario', 'tipos-incidente': 'Tipos de incidente' };
+const TIPOS: Record<string, string> = { estructuras: 'Estructuras', materiales: 'Materiales', actividades: 'Actividades del reporte diario', 'tipos-incidente': 'Tipos de incidente', 'perdidas-inen': 'Pérdidas máximas NTE INEN 2114/2115' };
 const OCULTAS = new Set(['id']);
 
 export default function Catalogos() {

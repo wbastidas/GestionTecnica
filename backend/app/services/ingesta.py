@@ -1,8 +1,7 @@
 """Lecturas periódicas de los sistemas externos y copia local (OT, ADMS, Hunter, comercial, clima)."""
 from __future__ import annotations
 
-import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,11 +21,9 @@ from app.models import (
     MedicionCabeceraHoraria,
     MedicionTransformadorHoraria,
     Poste,
-    PuntoInstalacion,
     RecorridoGps,
     TemperaturaHoraria,
     Transformador,
-    Zona,
 )
 from app.services.cargabilidad import horas_periodo
 
@@ -131,7 +128,7 @@ def paradas(puntos: list[RecorridoGps], minimo_min: int) -> list[dict]:
 
 
 def km_recorridos(puntos: list[RecorridoGps]) -> float:
-    return sum(distancia_m(a.lat, a.lon, b.lat, b.lon) for a, b in zip(puntos, puntos[1:])) / 1000
+    return sum(distancia_m(a.lat, a.lon, b.lat, b.lon) for a, b in zip(puntos, puntos[1:], strict=False)) / 1000
 
 
 def cargar_datos_carga(db: Session, periodo: str) -> dict:

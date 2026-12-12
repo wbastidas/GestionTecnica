@@ -2,7 +2,15 @@
 character-set-server = utf8mb4
 collation-server = utf8mb4_unicode_ci
 default-time-zone = '+00:00'
-# Historial de versiones (system versioning) y tablas de solo agregar dependen de triggers: sin binlog en desarrollo.
 max_allowed_packet = 64M
 innodb_buffer_pool_size = 512M
 system_versioning_alter_history = KEEP
+# Registro binario: permite recuperar hasta el último minuto entre respaldos completos (RPO de 1 hora).
+# infra/respaldo.sh copia cada hora los binlogs cerrados. Los disparadores (solo agregar, geometría) los crea el
+# usuario de la aplicación, por eso se confía en él para crearlos con el binlog activo.
+log_bin = binlog
+binlog_format = ROW
+server_id = 1
+sync_binlog = 1
+binlog_expire_logs_seconds = 691200
+log_bin_trust_function_creators = 1

@@ -135,7 +135,7 @@ async def importar_curvas(archivo: UploadFile = File(...), ctx: Contexto = Depen
         raise ErrorNegocio("Columnas requeridas: " + ", ".join(req))
     n = 0
     for f in filas[1:]:
-        d = dict(zip(enc, f))
+        d = dict(zip(enc, f, strict=False))
         if d["categoria"] is None:
             continue
         hora = int(d["hora"])

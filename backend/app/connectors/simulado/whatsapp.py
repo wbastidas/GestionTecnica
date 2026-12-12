@@ -38,7 +38,7 @@ def plantilla(tipo: str, c, r: random.Random) -> str:
 
 def mensajes(m: Mundo, desde: datetime, hasta: datetime, n: int, semilla: int = 7) -> list[dict]:
     """Devuelve mensajes ordenados por fecha: {grupo, remitente, fecha, texto}."""
-    r = random.Random(semilla)
+    r = random.Random(semilla)  # nosec B311 — datos ficticios reproducibles, no es criptografía
     seg = max(1, int((hasta - desde).total_seconds()))
     res = []
     # Un evento sectorial: varios reclamos del mismo transformador en minutos (posible falla mayor)

@@ -1,7 +1,7 @@
 """Módulo 1 — API de trazabilidad del transformador."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -161,6 +161,7 @@ def _ficha(db: Session, t: Transformador) -> dict:
     baja = db.scalar(select(SolicitudBaja).where(SolicitudBaja.transformador_id == t.id)
                      .order_by(SolicitudBaja.id.desc()).limit(1))
     d["solicitud_baja"] = fila(baja)
+    d["perdidas_norma"] = srv.comparar_perdidas(db, t)
     return d
 
 
@@ -232,7 +233,7 @@ def a_fecha(transformador_id: int, fecha: datetime, ctx: Contexto = Depends(requ
         raise HTTPException(501, detail={"codigo": "no_soportado",
                                          "mensaje": "La consulta histórica requiere MariaDB con versionado"})
     # MariaDB guarda las marcas de versión en la zona del servidor (UTC en el contenedor)
-    f = fecha.astimezone(timezone.utc).replace(tzinfo=None) if fecha.tzinfo else fecha
+    f = fecha.astimezone(UTC).replace(tzinfo=None) if fecha.tzinfo else fecha
     r = db.execute(text("SELECT * FROM transformador FOR SYSTEM_TIME AS OF TIMESTAMP :f WHERE id = :id"),
                    {"f": f, "id": transformador_id}).mappings().first()
     if r is None:

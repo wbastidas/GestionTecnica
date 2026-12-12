@@ -1,0 +1,15 @@
+# Cifrado en reposo de MariaDB: tablas, registro de transacciones (redo), binlog y archivos temporales.
+# Las claves están en un archivo aparte que genera infra/generar-env.sh (infra/mariadb/claves/claves.txt, fuera de git).
+# En producción se recomienda un gestor de claves (plugin hashicorp_key_management con Vault) en lugar del archivo.
+[mariadb]
+plugin_load_add = file_key_management
+file_key_management_filename = /etc/mysql/claves/claves.txt
+file_key_management_encryption_algorithm = AES_CTR
+innodb_encrypt_tables = FORCE
+innodb_encrypt_log = ON
+innodb_encrypt_temporary_tables = ON
+innodb_encryption_threads = 2
+encrypt_tmp_files = ON
+encrypt_tmp_disk_tables = ON
+encrypt_binlog = ON
+aria_encrypt_tables = ON

@@ -7,13 +7,13 @@ import io
 import json
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
 
-from app.models import OT, Cuadrilla, Persona, PuntoInstalacion, Poste, Transformador, Usuario
+from app.models import OT, Cuadrilla, Persona, Poste, PuntoInstalacion, Transformador, Usuario
 
 TZ = timezone(timedelta(hours=-5))
 
@@ -116,7 +116,7 @@ def test_ingreso_recepcion_y_cambio_por_reporte_diario(como, db):
     r = cuad.post(f"/api/reportes/{rep['id']}/enviar")
     assert r.status_code == 200, r.text
     assert r.json()["hoja_numero"].startswith("MIL-")
-    db.expire_all()
+    db.rollback()  # cierra la transacción: en MariaDB (lectura repetible) se ven los cambios de la API
     assert db.get(Transformador, viejo.id).estado == "RETIRADO"
     assert db.get(Transformador, nuevo_id).estado == "INSTALADO"
     assert db.get(Transformador, nuevo_id).punto_instalacion_id == punto.id
@@ -174,7 +174,7 @@ def test_formulario_guardia_y_ciclo_de_atencion(como, db):
 
 def test_lector_whatsapp_firmado(app, como):
     c = TestClient(app, base_url="https://testserver")
-    ahora = datetime.now(timezone.utc).isoformat()
+    ahora = datetime.now(UTC).isoformat()
     lote = {"mensajes": [
         {"grupo": "Reclamos Milagro (prueba)", "remitente": "+593 99 000 0001", "fecha": ahora,
          "texto": "*TIPO:* Sin energía\n*DIRECCION:* Cdla. Los Pinos\n*CIUDAD:* Milagro\n"
@@ -206,7 +206,7 @@ def test_parametro_con_doble_aprobacion(como, db):
     assert a2.post(f"/api/admin/parametros/cambios/{cid}/decision", json={"decision": "APROBADO"}).status_code == 200
     from app.core import parametros
 
-    db.expire_all()
+    db.rollback()  # cierra la transacción: en MariaDB (lectura repetible) se ven los cambios de la API
     assert parametros.obtener(db, "inc.radio_repetido_m") == 350
     # El administrador no puede cambiarse sus propios roles
     yo = a1.get("/api/auth/yo").json()

@@ -7,9 +7,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { MensajeError, Seccion, useAviso } from '../../componentes/Comunes';
+import BotonEscaner from '../../componentes/Escaner';
+import Firma from '../../componentes/Firma';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
-import { get, post, put, ErrorApi } from '../../lib/api';
-import { borrarBorrador, encolar, guardarBorrador, leerBorrador } from '../../lib/bandeja';
+import { api, get, post, put, ErrorApi } from '../../lib/api';
+import { borrarBorrador, encolar, guardarBorrador, guardarFoto, leerBorrador } from '../../lib/bandeja';
 import { aLocalInput, deLocalInput, hoyLocal, uuid } from '../../lib/formato';
 import { obtenerGps, useDatos, useEnLinea } from '../../lib/hooks';
 import { useSesion } from '../../lib/sesion';
@@ -53,6 +55,7 @@ interface Formulario {
   liniero2_id?: number;
   hora_inicio: string;
   hora_fin: string;
+  firma_archivo_id?: number;
   actividades: Actividad[];
 }
 
@@ -74,6 +77,7 @@ function aCuerpo(f: Formulario, cuadrilla_id: number) {
     client_uuid: f.client_uuid, fecha: f.fecha, cuadrilla_id, jefe_guardia_id: f.jefe_guardia_id,
     liniero1_id: f.liniero1_id || undefined, liniero2_id: f.liniero2_id || undefined,
     hora_inicio: f.hora_inicio ? deLocalInput(f.hora_inicio) : undefined, hora_fin: f.hora_fin ? deLocalInput(f.hora_fin) : undefined,
+    firma_archivo_id: f.firma_archivo_id,
     actividades: f.actividades.map((a) => ({
       ot_id: a.ot_id || undefined, actividad_codigo: a.actividad_codigo, detalle: a.detalle || undefined,
       hora_inicio: deLocalInput(a.hora_inicio), hora_fin: a.hora_fin ? deLocalInput(a.hora_fin) : undefined,
@@ -97,7 +101,7 @@ function aCuerpo(f: Formulario, cuadrilla_id: number) {
 function desdeServidor(r: any): Formulario {
   const loc = (v?: string) => (v ? aLocalInput(new Date(v)) : '');
   return {
-    client_uuid: r.client_uuid ?? uuid(), fecha: r.fecha, jefe_guardia_id: r.jefe_guardia_id, liniero1_id: r.liniero1_id ?? undefined,
+    client_uuid: r.client_uuid ?? uuid(), fecha: r.fecha, jefe_guardia_id: r.jefe_guardia_id, firma_archivo_id: r.firma_archivo_id ?? undefined, liniero1_id: r.liniero1_id ?? undefined,
     liniero2_id: r.liniero2_id ?? undefined, hora_inicio: loc(r.hora_inicio), hora_fin: loc(r.hora_fin),
     actividades: r.actividades.map((a: any) => {
       const de = a.datos_evento ?? {};
@@ -144,6 +148,15 @@ function EditorActividad({ a, i, cambiar, quitar, catalogos, ots }: {
       setGpsError(e.message);
     }
   };
+  // Poste escrito o escaneado: se busca en la copia local del SIG y se sugiere la dirección (sin señal, queda el código)
+  const completarPoste = async (codigo: string) => {
+    const base = { ...a, poste_codigo: codigo.trim() };
+    cambiar(base);
+    if (!base.poste_codigo || base.direccion || !navigator.onLine) return;
+    const postes = await get<any[]>(`/red/postes?q=${encodeURIComponent(base.poste_codigo)}`).catch(() => []);
+    const p = postes.find((x) => x.codigo === base.poste_codigo || x.codigo_sig === base.poste_codigo);
+    if (p) cambiar({ ...base, direccion: [p.direccion, p.sector].filter(Boolean).join(', ') });
+  };
   const elegirOt = (id: string) => {
     const o = ots.find((x) => String(x.id) === id);
     cambiar({ ...a, ot_id: o?.id, direccion: a.direccion || o?.direccion || '', poste_codigo: a.poste_codigo || o?.poste_codigo || '', tramite: a.tramite || o?.id_origen || '' });
@@ -165,7 +178,9 @@ function EditorActividad({ a, i, cambiar, quitar, catalogos, ots }: {
         <div className="campo"><Label>Hora de fin</Label>
           <div style={{ display: 'flex', gap: 4 }}><Input value={a.hora_fin} onInput={set('hora_fin')} placeholder="AAAA-MM-DDTHH:MM" style={{ flex: 1 }} />
             <Button icon="present" tooltip="Ahora" onClick={() => cambiar({ ...a, hora_fin: aLocalInput() })} /></div></div>
-        <div className="campo"><Label required={!!evento}>Poste (código SIG)</Label><Input value={a.poste_codigo} onInput={set('poste_codigo')} /></div>
+        <div className="campo"><Label required={!!evento}>Poste (código SIG)</Label>
+          <div style={{ display: 'flex', gap: 4 }}><Input value={a.poste_codigo} onInput={set('poste_codigo')} onChange={(e: any) => completarPoste(e.target.value)} style={{ flex: 1 }} />
+            <BotonEscaner alLeer={completarPoste} /></div></div>
         <div className="campo"><Label>Ubicación GPS</Label>
           <Button icon="locate-me" onClick={ubicar}>{a.lat ? `${a.lat.toFixed(5)}, ${a.lon!.toFixed(5)} (±${a.gps_precision_m} m)` : 'Tomar ubicación'}</Button>
           {gpsError && <span style={{ color: 'var(--sapNegativeTextColor)' }}>{gpsError}</span>}</div>
@@ -261,6 +276,7 @@ export default function ReporteForm() {
   const [error, setError] = useState<ErrorApi | Error | null>(null);
   const [validaciones, setValidaciones] = useState<string[]>([]);
   const [ocupado, setOcupado] = useState(false);
+  const [firma, setFirma] = useState<Blob | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -295,9 +311,34 @@ export default function ReporteForm() {
     if (!cuadrilla) return;
     setOcupado(true);
     setError(null);
-    const cuerpo = aCuerpo(f, cuadrilla.id);
-    const pendientesFoto = f.actividades.flatMap((a) => [...a.fotos, ...a.fotos_evento, ...a.fotos_retiro]).filter((x) => x.archivo_clave);
+    const cuerpo: any = aCuerpo(f, cuadrilla.id);
+    const pendientesFoto: { clave: string; campo: string; bucket?: string; lat?: number; lon?: number; precision?: number }[] =
+      f.actividades.flatMap((a) => [...a.fotos, ...a.fotos_evento, ...a.fotos_retiro]).filter((x) => x.archivo_clave)
+        .map((x) => ({ clave: x.archivo_clave!, campo: x.tipo, lat: x.lat, lon: x.lon, precision: x.precision }));
     try {
+      // Firma del jefe de guardia: se sube como PNG; sin señal queda en el dispositivo junto con las fotos
+      if (firma) {
+        let firmaId: number | undefined;
+        if (enLinea) {
+          const fd = new FormData();
+          fd.append('archivo', firma, 'firma.png');
+          fd.append('bucket', 'documentos');
+          firmaId = await api<{ id: number }>('/archivos', { formulario: fd }).then((x) => x.id).catch((e: ErrorApi) => {
+            if (e.codigo !== 'sin_conexion') throw e;
+            return undefined;
+          });
+        }
+        if (firmaId) {
+          cuerpo.firma_archivo_id = firmaId;
+          setF({ ...f, firma_archivo_id: firmaId });
+          setFirma(null);
+        } else {
+          const clave = uuid();
+          await guardarFoto(clave, firma);
+          cuerpo.firma_archivo_id = `foto:${clave}`;
+          pendientesFoto.push({ clave, campo: 'FIRMA', bucket: 'documentos' });
+        }
+      }
       if (!enLinea || pendientesFoto.length) throw new ErrorApi(0, 'sin_conexion', 'Sin conexión');
       const r = id ? await put(`/reportes/${id}`, cuerpo) : await post('/reportes', cuerpo);
       if (enviar) await post(`/reportes/${r.id}/enviar`);
@@ -310,7 +351,7 @@ export default function ReporteForm() {
         await encolar({
           id: f.client_uuid, tipo: 'REPORTE', descripcion: `Reporte diario ${f.fecha} (${f.actividades.length} actividades)`,
           ruta: '/reportes', cuerpo: { ...cuerpo, __enviar: enviar },
-          fotos: pendientesFoto.map((x) => ({ clave: x.archivo_clave!, campo: x.tipo, lat: x.lat, lon: x.lon, precision: x.precision })),
+          fotos: pendientesFoto,
         });
         await borrarBorrador(claveBorrador);
         aviso('Guardado en el dispositivo. Se enviará al recuperar la señal.');
@@ -358,6 +399,10 @@ export default function ReporteForm() {
           {persona('liniero2_id', 'Liniero 2')}
         </div>
         <Label style={{ marginTop: 8, display: 'block' }}>Cada integrante confirmará su participación desde su propio usuario.</Label>
+      </Seccion>
+      <Seccion titulo="Firma del jefe de guardia">
+        {f.firma_archivo_id && !firma && <MessageStrip hideCloseButton design="Positive" style={{ marginBottom: 6 }}>Firma registrada. Si firma de nuevo, se reemplaza.</MessageStrip>}
+        <Firma alCambiar={setFirma} />
       </Seccion>
       {f.actividades.map((a, i) => (
         <EditorActividad key={a.clave} a={a} i={i} catalogos={catalogos} ots={mis.datos?.ots ?? []}

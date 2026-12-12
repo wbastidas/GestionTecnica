@@ -12,6 +12,11 @@
 | `GT_DOMINIO`, `GT_URL_PUBLICA` | dominio público, por ejemplo `gestion.cnel.gob.ec` y `https://gestion.cnel.gob.ec` |
 | `GT_TLS_CERT`, `GT_TLS_CLAVE` | rutas del certificado dentro del contenedor nginx (monte `infra/certs/` en `/etc/nginx/certs`) |
 | `GT_MAPA_TESELAS_URL`, `GT_TESELAS_ORIGEN` | servidor de teselas aprobado por CNEL |
+| `GT_ADMIN_INICIAL` | usuario (el mismo de Keycloak/AD) que recibe el rol ADMIN si todavía no hay ningún administrador; no hace nada después |
+| `MINIO_KMS_SECRET_KEY`, `GT_RESPALDO_CLAVE` | claves de cifrado de MinIO y de los respaldos (`infra/generar-env.sh`) |
+| `GT_TLS_PROTOCOLOS` | `TLSv1.3` (por defecto) |
+
+`infra/generar-env.sh` crea `.env` con claves aleatorias y el archivo de claves de cifrado de MariaDB (`infra/mariadb/claves/claves.txt`). Si `.env` ya existe, solo agrega las variables nuevas de `.env.example`, sin tocar las que ya tienen valor. Al iniciar, la API aplica las migraciones y carga los catálogos base (roles, parámetros, pérdidas NTE INEN); los catálogos de ejemplo solo con `GT_CARGAR_DEMO=true`.
 
 Si cambia el puerto HTTPS (`GT_PUERTO_HTTPS`), incluya el puerto en `GT_URL_PUBLICA` (`https://servidor:8443`).
 
@@ -25,13 +30,25 @@ Si cambia el puerto HTTPS (`GT_PUERTO_HTTPS`), incluya el puerto en `GT_URL_PUBL
 
 ## Respaldos
 
-- MariaDB: `docker compose exec mariadb mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines --triggers gestion | gzip > respaldo.sql.gz` (incluye historial de versiones). Respalde también la base `keycloak`.
-- MinIO: replicación de buckets (`mc mirror`) a un almacenamiento secundario.
-- Pruebe la restauración periódicamente.
+`infra/respaldo.sh` cubre el RPO de 1 hora y el RTO de 4 horas de los requerimientos:
+
+| Comando | Qué hace | Programación sugerida |
+| --- | --- | --- |
+| `infra/respaldo.sh completo` | Volcado de `gestion` y `keycloak` con la historia versionada (`--dump-history`), comprimido y cifrado, con su huella SHA-256 | diario 01:15 |
+| `infra/respaldo.sh incremental` | Cierra el binlog actual y copia, cifrados, los binlogs nuevos | cada hora |
+| `infra/respaldo.sh minio` | Réplica incremental de todos los buckets (`mc mirror`) | diario, después del completo |
+| `infra/respaldo.sh probar` | Restaura el último volcado en un MariaDB temporal y cuenta tablas, transformadores, auditoría y tablas versionadas | mensual |
+| `infra/respaldo.sh limpiar` | Borra respaldos de más de `GT_RESPALDO_DIAS` días (35) | diario |
+
+Los respaldos quedan en `GT_RESPALDO_DIR` (por defecto `./respaldos`, fuera de git). Para cumplir 3-2-1, copie ese directorio a otro medio y a otro sitio. La réplica de MinIO guarda los objetos descifrados, así que el disco de destino debe estar cifrado.
+
+**Recuperación:** restaure el último volcado (`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:GT_RESPALDO_CLAVE < archivo | gunzip | mariadb ...`) y aplique en orden los binlogs posteriores con `mariadb-binlog archivo | mariadb ...` (la posición inicial está en la cabecera del volcado, `--master-data=2`). Se necesita el mismo `infra/mariadb/claves/claves.txt` si se restauran los archivos de datos.
 
 ## Monitoreo
 
 - Salud: `https://<dominio>/api/salud` y `docker compose ps` (cada servicio tiene chequeo de salud).
+- Prometheus y Grafana: `docker compose --profile monitoreo up -d` (requiere `GRAFANA_ADMIN_PASSWORD`). Ambos escuchan solo en 127.0.0.1 (puertos 9090 y 3000; use un túnel SSH). Grafana trae el tablero *Gestión Técnica — operación*: peticiones y errores de la API, percentil 95, conectores, lector de WhatsApp, alarmas SIG e incidentes abiertos. Las reglas de alerta están en `infra/monitoreo/alertas.yml` (API caída o lenta, conectores con falla o sin leer, verificación SIG atrasada, lector desconectado, alarmas vencidas); conecte Alertmanager para enviarlas por correo.
+- La API expone `/metrics` solo dentro de la red de contenedores.
 - Conectores: *Administración → Conectores* (fallas en 24 h).
 - Lector de WhatsApp: tablero del centro de incidentes.
 - WAF: `docker compose logs nginx` (registro de auditoría de ModSecurity en JSON).

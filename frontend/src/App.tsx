@@ -1,5 +1,6 @@
-import { BusyIndicator } from '@ui5/webcomponents-react';
-import { lazy, Suspense } from 'react';
+import { BusyIndicator, IllustratedMessage } from '@ui5/webcomponents-react';
+import '@ui5/webcomponents-fiori/dist/illustrations/UnableToLoad.js';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Marco from './componentes/Marco';
 import { useSesion } from './lib/sesion';
@@ -36,6 +37,18 @@ const Catalogos = p(() => import('./paginas/admin/Catalogos'));
 const Conectores = p(() => import('./paginas/admin/Conectores'));
 const Auditoria = p(() => import('./paginas/admin/Auditoria'));
 
+const HE = ['he.solicitar', 'he.ver', 'he.aprobar_jefe', 'he.aprobar_director', 'he.exportar'];
+
+/** Guarda de ruta: los permisos coinciden con los del menú; la API vuelve a verificarlos en cada petición. */
+function Con({ p: permisos, children }: { p: string[]; children: ReactNode }) {
+  const { tiene } = useSesion();
+  if (tiene(...permisos)) return <>{children}</>;
+  return (
+    <IllustratedMessage name="UnableToLoad" titleText="Sin acceso a esta sección"
+      subtitleText="Su rol no tiene permiso para abrir esta página. Use el menú o pida el acceso a un administrador." />
+  );
+}
+
 export default function App() {
   const { usuario, cargando } = useSesion();
   if (cargando) return <BusyIndicator active style={{ width: '100%', marginTop: '30vh' }} />;
@@ -45,38 +58,38 @@ export default function App() {
       <Suspense fallback={<BusyIndicator active delay={200} style={{ width: '100%' }} />}>
         <Routes>
           <Route path="/" element={<Inicio />} />
-          <Route path="/transformadores" element={<Transformadores />} />
-          <Route path="/transformadores/ingreso" element={<Ingreso />} />
-          <Route path="/transformadores/movimientos" element={<Movimientos />} />
-          <Route path="/transformadores/bajas" element={<Bajas />} />
-          <Route path="/transformadores/:id" element={<Transformador />} />
-          <Route path="/sig/alarmas" element={<Alarmas />} />
-          <Route path="/sig/alarmas/:id" element={<Alarmas />} />
-          <Route path="/sig/solicitudes" element={<Solicitudes />} />
-          <Route path="/sig/ejecuciones" element={<Ejecuciones />} />
-          <Route path="/cargabilidad" element={<Cargabilidad />} />
-          <Route path="/riesgo" element={<Riesgo />} />
-          <Route path="/termografias" element={<Termografias />} />
-          <Route path="/mis-ot" element={<MisOT />} />
-          <Route path="/reportes" element={<Reportes />} />
-          <Route path="/reportes/nuevo" element={<ReporteForm />} />
-          <Route path="/reportes/:id/editar" element={<ReporteForm />} />
-          <Route path="/reportes/:id" element={<ReporteDetalle />} />
-          <Route path="/ot" element={<OTs />} />
-          <Route path="/seguridad" element={<Seguridad />} />
-          <Route path="/horas-extras" element={<HorasExtras />} />
-          <Route path="/horas-extras/exportar" element={<Exportar />} />
-          <Route path="/horas-extras/:id" element={<HoraExtra />} />
-          <Route path="/incidentes" element={<Bandeja />} />
-          <Route path="/incidentes/tablero" element={<Tablero />} />
-          <Route path="/incidentes/lector" element={<Tablero />} />
-          <Route path="/incidentes/nuevo" element={<NuevoIncidente />} />
-          <Route path="/incidentes/:id" element={<Bandeja />} />
-          <Route path="/admin/usuarios" element={<Usuarios />} />
-          <Route path="/admin/parametros" element={<Parametros />} />
-          <Route path="/admin/catalogos" element={<Catalogos />} />
-          <Route path="/admin/conectores" element={<Conectores />} />
-          <Route path="/admin/auditoria" element={<Auditoria />} />
+          <Route path="/transformadores" element={<Con p={['trafo.ver']}><Transformadores /></Con>} />
+          <Route path="/transformadores/ingreso" element={<Con p={['trafo.ingreso', 'trafo.recepcion']}><Ingreso /></Con>} />
+          <Route path="/transformadores/movimientos" element={<Con p={['trafo.aprobar_movimiento']}><Movimientos /></Con>} />
+          <Route path="/transformadores/bajas" element={<Con p={['trafo.solicitar_baja', 'trafo.baja_jefe', 'trafo.baja_director']}><Bajas /></Con>} />
+          <Route path="/transformadores/:id" element={<Con p={['trafo.ver']}><Transformador /></Con>} />
+          <Route path="/sig/alarmas" element={<Con p={['sig.ver']}><Alarmas /></Con>} />
+          <Route path="/sig/alarmas/:id" element={<Con p={['sig.ver']}><Alarmas /></Con>} />
+          <Route path="/sig/solicitudes" element={<Con p={['sig.ver']}><Solicitudes /></Con>} />
+          <Route path="/sig/ejecuciones" element={<Con p={['sig.ver']}><Ejecuciones /></Con>} />
+          <Route path="/cargabilidad" element={<Con p={['carga.ver']}><Cargabilidad /></Con>} />
+          <Route path="/riesgo" element={<Con p={['riesgo.ver']}><Riesgo /></Con>} />
+          <Route path="/termografias" element={<Con p={['riesgo.ver', 'termografia.registrar']}><Termografias /></Con>} />
+          <Route path="/mis-ot" element={<Con p={['reporte.registrar']}><MisOT /></Con>} />
+          <Route path="/reportes" element={<Con p={['reporte.ver', 'reporte.registrar']}><Reportes /></Con>} />
+          <Route path="/reportes/nuevo" element={<Con p={['reporte.registrar']}><ReporteForm /></Con>} />
+          <Route path="/reportes/:id/editar" element={<Con p={['reporte.registrar']}><ReporteForm /></Con>} />
+          <Route path="/reportes/:id" element={<Con p={['reporte.ver', 'reporte.registrar']}><ReporteDetalle /></Con>} />
+          <Route path="/ot" element={<Con p={['ot.ver']}><OTs /></Con>} />
+          <Route path="/seguridad" element={<Con p={['seg.registrar', 'seg.aprobar']}><Seguridad /></Con>} />
+          <Route path="/horas-extras" element={<Con p={[...HE]}><HorasExtras /></Con>} />
+          <Route path="/horas-extras/exportar" element={<Con p={['he.exportar']}><Exportar /></Con>} />
+          <Route path="/horas-extras/:id" element={<Con p={[...HE]}><HoraExtra /></Con>} />
+          <Route path="/incidentes" element={<Con p={['inc.ver', 'inc.cuadrilla']}><Bandeja /></Con>} />
+          <Route path="/incidentes/tablero" element={<Con p={['inc.ver']}><Tablero /></Con>} />
+          <Route path="/incidentes/lector" element={<Con p={['inc.ver', 'admin.conectores']}><Tablero /></Con>} />
+          <Route path="/incidentes/nuevo" element={<Con p={['inc.reportar']}><NuevoIncidente /></Con>} />
+          <Route path="/incidentes/:id" element={<Con p={['inc.ver', 'inc.cuadrilla']}><Bandeja /></Con>} />
+          <Route path="/admin/usuarios" element={<Con p={['admin.usuarios']}><Usuarios /></Con>} />
+          <Route path="/admin/parametros" element={<Con p={['admin.parametros']}><Parametros /></Con>} />
+          <Route path="/admin/catalogos" element={<Con p={['admin.catalogos']}><Catalogos /></Con>} />
+          <Route path="/admin/conectores" element={<Con p={['admin.conectores']}><Conectores /></Con>} />
+          <Route path="/admin/auditoria" element={<Con p={['auditoria.ver']}><Auditoria /></Con>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

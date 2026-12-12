@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Notificacion, Secuencia, Usuario, UsuarioRol, Rol
+from app.models import Notificacion, Rol, Secuencia, Usuario, UsuarioRol
 
 
 class ErrorNegocio(HTTPException):
@@ -67,12 +67,12 @@ def tz_local() -> ZoneInfo:
 
 def a_local(dt: datetime) -> datetime:
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(tz_local())
 
 
 def inicio_dia_local(d: date) -> datetime:
-    return datetime(d.year, d.month, d.day, tzinfo=tz_local()).astimezone(timezone.utc)
+    return datetime(d.year, d.month, d.day, tzinfo=tz_local()).astimezone(UTC)
 
 
 def fin_dia_local(d: date) -> datetime:

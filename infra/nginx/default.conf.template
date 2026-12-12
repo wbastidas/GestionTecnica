@@ -10,6 +10,14 @@ limit_req_zone $binary_remote_addr zone=gt_auth:10m rate=5r/s;
 limit_req_status 429;
 limit_conn_zone $binary_remote_addr zone=gt_conexiones:10m;
 
+# Bloqueo de países (opcional, sección 12): rangos CIDR de los países bloqueados, uno por línea con el valor 1
+# (p. ej. "203.0.113.0/24 1;"). Vacío por defecto. Si un CDN o balanceador va delante, configure real_ip para que
+# $remote_addr sea la IP del cliente y no la del intermediario.
+geo $gt_pais_bloqueado {
+    default 0;
+    include /etc/nginx/gt/paises-bloqueados.conf;
+}
+
 map $http_upgrade $connection_upgrade {
     default upgrade;
     '' close;
@@ -32,7 +40,7 @@ server {
 
     ssl_certificate ${SSL_CERT_FILE};
     ssl_certificate_key ${SSL_CERT_KEY_FILE};
-    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_protocols ${GT_TLS_PROTOCOLOS};
     ssl_ciphers ${SSL_CIPHERS};
     ssl_prefer_server_ciphers off;
     ssl_session_timeout 1d;
@@ -45,6 +53,8 @@ server {
     proxy_read_timeout 120s;
 
     location = /healthz { access_log off; return 200 "OK"; }
+
+    if ($gt_pais_bloqueado) { return 403; }
 
     # El canal del lector de WhatsApp es solo interno (red de contenedores), nunca desde Internet
     location /api/internal/ { return 404; }

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -52,7 +52,7 @@ def horas_periodo(periodo: str) -> list[datetime]:
     fin = datetime(anio + (mes == 12), mes % 12 + 1, 1, tzinfo=tz)
     res = []
     while t < fin:
-        res.append(t.astimezone(timezone.utc))
+        res.append(t.astimezone(UTC))
         t += timedelta(hours=1)
     return res
 
@@ -283,9 +283,9 @@ def _sugerencias(resultados: list[ResultadoCargabilidad], bandas: dict) -> None:
             cand = None
             for c in lista:
                 if (c.banda == "SUBUTILIZADO" and c.transformador_id not in usados and c._fases == r._fases
-                        and float(c.potencia_kva) >= necesario and c._s_max <= float(r.potencia_kva) * bandas["alto"]):
-                    if cand is None or float(c.potencia_kva) < float(cand.potencia_kva):
-                        cand = c
+                        and float(c.potencia_kva) >= necesario and c._s_max <= float(r.potencia_kva) * bandas["alto"]
+                        and (cand is None or float(c.potencia_kva) < float(cand.potencia_kva))):
+                    cand = c
             if cand:
                 usados.add(cand.transformador_id)
                 r.sugerencia = (f"Rotar con el transformador {cand._serie} ({float(cand.potencia_kva):g} kVA, "

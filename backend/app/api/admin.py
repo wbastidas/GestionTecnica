@@ -258,7 +258,7 @@ async def importar_catalogo(tipo: str, archivo: UploadFile = File(...), cerrar_a
     for n, valores in enumerate(filas, start=2):
         if not valores or all(v in (None, "") for v in valores):
             continue
-        datos = {k: _convertir(columnas[k], v) for k, v in zip(encabezado, valores) if k}
+        datos = {k: _convertir(columnas[k], v) for k, v in zip(encabezado, valores, strict=False) if k}
         cod = datos.get("codigo")
         if not cod:
             errores.append(f"Fila {n}: sin código")

@@ -4,11 +4,11 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import auditoria, parametros
-from app.core.utilidades import ErrorNegocio, no_encontrado, notificar, prohibido, usuarios_con_rol
+from app.core.utilidades import ErrorNegocio, a_local, no_encontrado, notificar, prohibido, usuarios_con_rol
 from app.db import ahora
 from app.models import (
     OT,
@@ -16,6 +16,8 @@ from app.models import (
     Aprobacion,
     Archivo,
     CatalogoEstructura,
+    CatalogoMaterial,
+    CatalogoPerdidas,
     EventoFoto,
     EventoTransformador,
     Poste,
@@ -55,7 +57,8 @@ TRANSICIONES: dict[str, tuple[set[str], str | None, str]] = {
     "INSPECCION": ({INSTALADO, DISPONIBLE, RETIRADO, EN_TALLER}, None, "trafo.campo"),
 }
 # Hurto/siniestro los registra la cuadrilla, el jefe o el bodeguero
-PERMISOS_EXCEPCION = {"trafo.campo", "trafo.aprobar_movimiento", "trafo.ingreso"}
+# Hurto y siniestro: los registra quien encuentra el hecho (cuadrilla, bodega) o el jefe; también un rol con trafo.excepcion
+PERMISOS_EXCEPCION = {"trafo.excepcion", "trafo.campo", "trafo.aprobar_movimiento", "trafo.ingreso"}
 # Eventos que el jefe intermedio revisa (movimientos)
 EVENTOS_REVISABLES = {"INSTALACION", "RETIRO", "HURTO", "SINIESTRO", "INGRESO_TALLER"}
 
@@ -193,10 +196,13 @@ def ingreso_bodega(db: Session, ctx: Contexto, datos: IngresoBodegaIn) -> Transf
     t = Transformador(**datos.ficha.model_dump(), estado=RECIBIDO, bodega=datos.bodega)
     db.add(t)
     db.flush()
-    ev = _crear_evento(db, t, "INGRESO_BODEGA", ctx.usuario.id, estado_nuevo=None, client_uuid=datos.client_uuid,
-                       observacion=datos.observacion,
-                       datos={"origen": datos.origen, "documento": datos.documento, "bodega": datos.bodega})
-    ev.estado_anterior, ev.estado_nuevo = None, RECIBIDO
+    # El evento es de solo agregar: se crea completo (sin estado anterior, nuevo = recibido) y no se modifica
+    ev = EventoTransformador(transformador_id=t.id, tipo="INGRESO_BODEGA", fecha=ahora(), estado_anterior=None,
+                             estado_nuevo=RECIBIDO, registrado_por=ctx.usuario.id, client_uuid=datos.client_uuid,
+                             observacion=datos.observacion,
+                             datos={"origen": datos.origen, "documento": datos.documento, "bodega": datos.bodega})
+    db.add(ev)
+    db.flush()
     for f in datos.fotos:
         db.add(EventoFoto(evento_id=ev.id, archivo_id=f.archivo_id, tipo_foto=f.tipo))
     auditoria.registrar(db, "TRAFO_INGRESO_BODEGA", usuario=ctx.usuario, entidad="transformador", entidad_id=t.id,
@@ -222,6 +228,14 @@ def registrar_evento(db: Session, ctx: Contexto, transformador_id: int, ev_in: E
     if t.estado not in origenes:
         raise ErrorNegocio(f"Transición no permitida: {ev_in.tipo} desde el estado {t.estado}. Estados de origen "
                            f"permitidos: {', '.join(sorted(origenes))}", "transicion_invalida")
+    if ev_in.materiales:  # materiales del catálogo homologado y vigente
+        codigos = {m.material_codigo for m in ev_in.materiales}
+        hoy = a_local(ahora()).date()
+        validos = set(db.scalars(select(CatalogoMaterial.codigo).where(
+            CatalogoMaterial.codigo.in_(codigos), CatalogoMaterial.vigente_desde <= hoy,
+            or_(CatalogoMaterial.vigente_hasta.is_(None), CatalogoMaterial.vigente_hasta >= hoy))))
+        if codigos - validos:
+            raise ErrorNegocio(f"Materiales fuera del catálogo vigente: {', '.join(sorted(codigos - validos))}")
     fecha = ev_in.fecha or ahora()
     if fecha > ahora():
         raise ErrorNegocio("La fecha del evento no puede estar en el futuro")
@@ -307,7 +321,7 @@ def recalcular_estado(db: Session, t: Transformador) -> None:
     """El estado actual se deriva del último evento válido (no anulado)."""
     anulados = set(db.scalars(select(EventoTransformador.anula_evento_id).where(
         EventoTransformador.transformador_id == t.id, EventoTransformador.anula_evento_id.is_not(None))))
-    estado, punto, bodega = None, None, t.bodega
+    estado, punto = None, None
     for ev in db.scalars(select(EventoTransformador).where(EventoTransformador.transformador_id == t.id)
                          .order_by(EventoTransformador.fecha, EventoTransformador.id)):
         if ev.id in anulados or ev.tipo == "ANULACION" or not ev.estado_nuevo:
@@ -498,3 +512,41 @@ def editar_ficha(db: Session, ctx: Contexto, transformador_id: int, datos: Ficha
         auditoria.registrar(db, "TRAFO_EDITAR_FICHA", usuario=ctx.usuario, entidad="transformador", entidad_id=t.id,
                             detalle={"cambios": cambios, "motivo": datos.motivo}, ip=ctx.ip)
     return t
+
+
+def comparar_perdidas(db: Session, t: Transformador) -> dict | None:
+    """Compara las pérdidas del protocolo de fábrica con los máximos de NTE INEN 2114 (1F) o 2115 (3F).
+
+    Para potencias no normalizadas se interpola linealmente entre las potencias vecinas de la tabla."""
+    if t.tipo == "POTENCIA" or t.potencia_kva is None:
+        return None
+    hoy = a_local(ahora()).date()
+    filas = db.scalars(select(CatalogoPerdidas).where(
+        CatalogoPerdidas.fases == (1 if t.fases == 1 else 3), CatalogoPerdidas.vigente_desde <= hoy,
+        or_(CatalogoPerdidas.vigente_hasta.is_(None), CatalogoPerdidas.vigente_hasta >= hoy))
+        .order_by(CatalogoPerdidas.potencia_kva)).all()
+    if not filas:
+        return None
+    kva = float(t.potencia_kva)
+    pts = [(float(f.potencia_kva), float(f.perdidas_vacio_max_w), float(f.perdidas_carga_max_w)) for f in filas]
+    if kva < pts[0][0] or kva > pts[-1][0]:
+        return {"norma": filas[0].norma, "aplica": False,
+                "motivo": f"{kva:g} kVA está fuera del rango de la tabla ({pts[0][0]:g}–{pts[-1][0]:g} kVA)"}
+    exacta = next((p for p in pts if p[0] == kva), None)
+    if exacta:
+        vacio_max, carga_max, interpolado = exacta[1], exacta[2], False
+    else:
+        a = max(p for p in pts if p[0] < kva)
+        b = min(p for p in pts if p[0] > kva)
+        r = (kva - a[0]) / (b[0] - a[0])
+        vacio_max, carga_max, interpolado = a[1] + r * (b[1] - a[1]), a[2] + r * (b[2] - a[2]), True
+
+    def evaluar(real, maximo):
+        if real is None:
+            return {"real_w": None, "max_w": round(maximo, 1), "cumple": None, "exceso_pct": None}
+        real = float(real)
+        return {"real_w": real, "max_w": round(maximo, 1), "cumple": real <= maximo,
+                "exceso_pct": round((real / maximo - 1) * 100, 1)}
+
+    return {"norma": filas[0].norma, "aplica": True, "interpolado": interpolado, "fuente": filas[0].fuente,
+            "vacio": evaluar(t.perdidas_vacio_w, vacio_max), "carga": evaluar(t.perdidas_carga_w, carga_max)}

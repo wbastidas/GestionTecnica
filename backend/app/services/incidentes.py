@@ -9,7 +9,17 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import auditoria, parametros
-from app.core.utilidades import ErrorNegocio, a_local, caja, distancia_m, no_encontrado, notificar, prohibido, siguiente, usuarios_con_rol
+from app.core.utilidades import (
+    ErrorNegocio,
+    a_local,
+    caja,
+    distancia_m,
+    no_encontrado,
+    notificar,
+    prohibido,
+    siguiente,
+    usuarios_con_rol,
+)
 from app.db import ahora
 from app.models import (
     Alimentador,

@@ -19,7 +19,13 @@ from app.models.analitica import (  # noqa: F401
     ResultadoCargabilidad,
     TemperaturaHoraria,
 )
-from app.models.catalogos import CatalogoActividad, CatalogoEstructura, CatalogoMaterial, TipoIncidente  # noqa: F401
+from app.models.catalogos import (  # noqa: F401
+    CatalogoActividad,
+    CatalogoEstructura,
+    CatalogoMaterial,
+    CatalogoPerdidas,
+    TipoIncidente,
+)
 from app.models.horas_extras import EventoAdms, EvidenciaHE, Feriado, RecorridoGps, SolicitudHE  # noqa: F401
 from app.models.incidentes import (  # noqa: F401
     Asignacion,
@@ -40,13 +46,6 @@ from app.models.operaciones import (  # noqa: F401
     ReporteConfirmacion,
     ReporteDiario,
     ReporteMaterial,
-)
-from app.models.sincronizacion import (  # noqa: F401
-    AlarmaHistorial,
-    AlarmaSig,
-    SolicitudSig,
-    SyncDiferencia,
-    SyncEjecucion,
 )
 from app.models.red import (  # noqa: F401
     Alimentador,
@@ -73,12 +72,19 @@ from app.models.seguridad import (  # noqa: F401
     Usuario,
     UsuarioRol,
 )
+from app.models.sincronizacion import (  # noqa: F401
+    AlarmaHistorial,
+    AlarmaSig,
+    SolicitudSig,
+    SyncDiferencia,
+    SyncEjecucion,
+)
 
 # Tablas maestras con versionado por sistema de MariaDB (WITH SYSTEM VERSIONING)
 TABLAS_VERSIONADAS = [
     "zona", "subestacion", "alimentador", "poste", "estructura_sig", "cliente", "cliente_transformador",
     "sig_transformador", "transformador", "punto_instalacion", "catalogo_estructura", "catalogo_material",
-    "catalogo_actividad", "tipo_incidente", "usuario", "usuario_rol", "ambito", "parametro", "persona",
+    "catalogo_actividad", "catalogo_perdidas", "tipo_incidente", "usuario", "usuario_rol", "ambito", "parametro", "persona",
     "cuadrilla", "rol_permiso",
 ]
 # Tablas de solo agregar (triggers que impiden UPDATE/DELETE)

@@ -180,7 +180,7 @@ def calcular(db: Session, periodo: str, zona_id: int | None = None) -> dict[str,
     for t, p in db.execute(q):
         factores = evaluar_factores(db, t)
 
-        def agregado(nombres):
+        def agregado(nombres, factores=factores):
             fs = [x for x in factores if x["factor"] in nombres]
             tot = sum(float(pesos.get(x["factor"], 0)) for x in fs) or 1
             for x in fs:

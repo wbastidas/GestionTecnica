@@ -1,15 +1,22 @@
 """Configuración de la aplicación (variables de entorno, nunca en el código)."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Secretos en archivos (Docker/Podman secrets o un agente de HashiCorp Vault que los escribe en disco): un archivo por
+# variable, con el mismo nombre (p. ej. /run/secrets/GT_SECRET_KEY). Se usan si la variable no está en el entorno
+# ni en .env: para usarlos, quite la variable de .env.
+DIR_SECRETOS = os.environ.get("GT_DIR_SECRETOS", "/run/secrets")
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="GT_", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="GT_", extra="ignore",
+                                      secrets_dir=DIR_SECRETOS if os.path.isdir(DIR_SECRETOS) else None)
 
     entorno: Literal["desarrollo", "pruebas", "produccion"] = "desarrollo"
     nombre_unidad: str = "UN Milagro"
@@ -25,7 +32,7 @@ class Settings(BaseSettings):
 
     # Almacenamiento de archivos
     storage_backend: Literal["minio", "local"] = "local"
-    storage_local_dir: str = "/tmp/gestion-archivos"
+    storage_local_dir: str = "datos-locales/archivos"  # solo desarrollo y pruebas; producción exige MinIO
     minio_endpoint: str = "minio:9000"
     minio_access_key: str = ""
     minio_secret_key: str = ""
@@ -35,6 +42,7 @@ class Settings(BaseSettings):
     minio_publico_seguro: bool = True
     minio_region: str = "us-east-1"
     minio_url_firmada_minutos: int = 5
+    minio_cifrado: bool = False  # SSE-S3 por bucket (requiere MINIO_KMS_SECRET_KEY en el servidor MinIO)
     archivo_max_mb: int = 15
     clamav_host: str = ""  # vacío = sin antivirus (solo desarrollo)
     clamav_port: int = 3310

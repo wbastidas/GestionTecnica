@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.api import (
@@ -23,12 +25,26 @@ from app.api import (
     transformadores,
 )
 from app.config import get_settings
+from app.core import metricas
 
 log = logging.getLogger("gestion")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 ajustes = get_settings()
+
+
+@asynccontextmanager
+async def ciclo_de_vida(_app: FastAPI):
+    # Prepara el almacenamiento al arrancar (buckets, retención, cifrado): una falla aparece de inmediato.
+    if ajustes.storage_backend == "minio":
+        from app.core.archivos import backend
+
+        backend()
+    yield
+
+
 app = FastAPI(
+    lifespan=ciclo_de_vida,
     title="Gestión de Activos y Operaciones de Distribución — " + ajustes.nombre_unidad,
     version="1.0.0",
     docs_url=None if ajustes.es_produccion else "/api/docs",
@@ -56,7 +72,9 @@ CSP_FINAL = CSP.format(minio=ajustes.minio_endpoint_publico, teselas=_origen(aju
 @app.middleware("http")
 async def cabeceras_seguridad(request: Request, call_next):
     rid = request.headers.get("x-request-id") or uuid.uuid4().hex
+    inicio = time.perf_counter()
     response = await call_next(request)
+    metricas.observar(request, response.status_code, inicio)
     response.headers["X-Request-Id"] = rid
     response.headers.setdefault("Content-Security-Policy", CSP_FINAL)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -130,3 +148,12 @@ def salud():
     with SessionLocal() as db:
         db.execute(text("SELECT 1"))
     return {"estado": "ok", "unidad": ajustes.codigo_unidad}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics(request: Request):
+    """Métricas para Prometheus. Solo red interna: Nginx no publica esta ruta y aquí se rechaza lo que llega por él."""
+    if request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip"):
+        raise HTTPException(404)
+    cuerpo, tipo = metricas.exponer()
+    return Response(cuerpo, media_type=tipo)
