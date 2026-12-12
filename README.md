@@ -1,0 +1,89 @@
+# Gestión Técnica — CNEL EP UN Milagro
+
+Plataforma web para la gestión de activos y operaciones de distribución: trazabilidad de transformadores, sincronización con el SIG, cargabilidad, riesgo de falla, reporte diario de cuadrillas (con uso sin conexión), horas extras con evidencia y centro de incidentes (formulario de guardias y lector de WhatsApp de solo lectura).
+
+> **Datos de demostración:** todos los nombres, cédulas, teléfonos, direcciones, códigos y series que carga el modo demo son **ficticios**, generados al azar. No corresponden a personas, clientes ni equipos reales.
+
+## Arranque rápido (docker compose)
+
+Requisitos: Docker 24 o superior con Compose v2, y 6 GB de RAM libres.
+
+```bash
+./infra/generar-env.sh          # crea .env con claves aleatorias (una sola vez)
+docker compose up -d --build    # construye y levanta todos los servicios
+```
+
+| Dirección | Qué es |
+| --- | --- |
+| https://localhost | Aplicación (PWA). El certificado es autofirmado en desarrollo. |
+| https://localhost/auth/admin | Consola de Keycloak (usuario `KC_ADMIN` de `.env`) |
+| https://localhost:9443 | Descarga de fotos y documentos por URL firmada (MinIO) |
+
+El primer arranque tarda unos minutos: aplica las migraciones y carga los datos de demostración (`GT_CARGAR_DEMO=true`).
+
+### Iniciar sesión
+
+- **Modo desarrollo** (`GT_AUTH_MODE=dev`, el predeterminado de `.env.example`): la pantalla de ingreso muestra la lista de usuarios de prueba. Por ejemplo `jefe.milagro` (jefe de zona), `operador1` (centro de incidentes), `c01.jefe` (cuadrilla), `bodega1`, `guardia.alfa3`, `th1` (Talento Humano), `admin` y `auditor1`. Este modo no está disponible en producción.
+- **Keycloak con doble factor** (`GT_AUTH_MODE=oidc`): los mismos usuarios existen en Keycloak con la contraseña `GT_KC_CLAVE_DEMO`. En el primer ingreso Keycloak obliga a configurar un código TOTP (Google Authenticator, Microsoft Authenticator, FreeOTP) y después pide el código. La API rechaza cualquier sesión sin segundo factor (claim `amr`).
+
+Para cambiar de modo, edite `.env` y ejecute `docker compose up -d api`.
+
+## Servicios
+
+| Servicio | Imagen | Función |
+| --- | --- | --- |
+| `nginx` | OWASP ModSecurity CRS (Nginx) + PWA compilada | TLS, cortafuegos de aplicación (WAF), límites de peticiones, CSP y cabeceras de seguridad |
+| `api` | Python 3.12 + FastAPI | API REST; aplica migraciones al iniciar |
+| `worker`, `beat` | misma imagen | Tareas programadas (Celery): verificación SIG, OT, ADMS, cálculos mensuales, horas extras, vigilancia del lector |
+| `mariadb` | MariaDB 11.4 | Base de datos con historial de versiones (system versioning), datos espaciales y tablas de solo agregar |
+| `minio` | MinIO (`MINIO_IMAGE`) | Fotos y documentos; los buckets de evidencia usan bloqueo de objetos |
+| `redis` | Redis 7 | Sesiones, límites y cola de tareas |
+| `keycloak` | Keycloak 26 | Identidad, doble factor obligatorio, federación con el Directorio Activo |
+| `whatsapp-reader` | Playwright (Chromium) | Lector de grupos de WhatsApp, solo lectura (modo simulado por defecto) |
+| `clamav` | ClamAV (perfil `antivirus`) | Antivirus de archivos subidos; obligatorio en producción |
+
+## Módulos y pantallas
+
+| Módulo | Pantallas |
+| --- | --- |
+| 1. Trazabilidad de transformadores | Inventario, ficha con línea de tiempo e historial de ubicaciones (consulta “tal como estaba en” una fecha), ingreso a bodega (asistente), movimientos por revisar, bajas con doble aprobación |
+| 1B. Sincronización SIG | Alarmas con plazos y escalamiento, solicitudes al Área SIG, ejecuciones de la verificación |
+| 2. Cargabilidad | Bandas de carga por transformador, curvas horarias y evaluación térmica (IEEE C57.91) |
+| 3. Riesgo de falla | Matriz 5×5, factores, tendencia; termografías (NETA) |
+| 4. Reporte diario | Formulario móvil sin conexión, con GPS y fotos; revisión y aprobación; PDF; OT; seguridad industrial |
+| 5. Horas extras | Solicitud armada con OT, reporte diario, GPS Hunter y ADMS; alertas; aprobación jefe/director; exportación a Talento Humano |
+| 6. Centro de incidentes | Formulario de guardias (sin conexión), bandeja única con mapa, tablero, estado del lector de WhatsApp |
+| Administración | Usuarios, roles y ámbito; parámetros con doble aprobación; catálogos con vigencia (importación Excel); conectores; auditoría con verificación de integridad |
+
+## Desarrollo local sin Docker
+
+```bash
+# Backend (necesita MariaDB 11.4; SQLite sirve para las pruebas)
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+export GT_DATABASE_URL='mysql+pymysql://gestion:gestion@127.0.0.1:3306/gestion?charset=utf8mb4' GT_COOKIE_SECURE=false
+alembic upgrade head && python -m app.seed.demo
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (otra terminal; usa el proxy /api → localhost:8000)
+cd frontend && npm install && npm run dev
+```
+
+## Pruebas
+
+```bash
+cd backend && pytest                                   # unitarias y de flujo (SQLite temporal)
+python infra/pruebas/prueba_integral.py https://localhost   # contra el sistema levantado (pasa por Nginx y el WAF)
+```
+
+La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS por el WAF, CSRF, la carga y descarga de fotos por URL firmada, el ciclo de atención de incidentes con segregación de funciones, el reporte diario, la aprobación de horas extras, la doble aprobación de parámetros, la importación de catálogos y la integridad de la auditoría.
+
+## Documentación
+
+- [Arquitectura y datos](docs/arquitectura.md)
+- [Seguridad](docs/seguridad.md)
+- [Conectores (SIG, OT, ADMS, Hunter, comercial)](docs/conectores.md)
+- [Lector de WhatsApp](docs/lector-whatsapp.md)
+- [Puesta en producción y operación](docs/operacion.md)
+- [Supuestos y preguntas abiertas](docs/preguntas-abiertas.md)

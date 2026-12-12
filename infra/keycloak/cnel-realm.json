@@ -1,0 +1,534 @@
+{
+  "realm": "cnel",
+  "enabled": true,
+  "displayName": "CNEL EP – UN Milagro (DEMO)",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es"
+  ],
+  "defaultLocale": "es",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "permanentLockout": false,
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and notUsername(undefined) and passwordHistory(5)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 43200,
+  "accessTokenLifespan": 300,
+  "browserFlow": "navegador-con-otp",
+  "authenticatorConfig": [
+    {
+      "alias": "amr-pwd",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "43200"
+      }
+    },
+    {
+      "alias": "amr-otp",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "43200"
+      }
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "navegador-con-otp",
+      "description": "Usuario y contraseña + código OTP obligatorio para todos",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "flowAlias": "navegador-con-otp formularios",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "navegador-con-otp formularios",
+      "description": "Formularios de inicio de sesión",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticatorConfig": "amr-pwd"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticatorConfig": "amr-otp"
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "gestion-tecnica",
+      "name": "Gestión Técnica",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${GT_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "${GT_URL_PUBLICA}/api/auth/callback"
+      ],
+      "webOrigins": [
+        "${GT_URL_PUBLICA}"
+      ],
+      "rootUrl": "${GT_URL_PUBLICA}",
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${GT_URL_PUBLICA}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "amr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Administrador",
+      "lastName": "Sistema",
+      "email": "admin@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "admin2",
+      "enabled": true,
+      "firstName": "Administrador",
+      "lastName": "Suplente",
+      "email": "admin2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "director",
+      "enabled": true,
+      "firstName": "Director",
+      "lastName": "Distribución",
+      "email": "director@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "jefe.milagro",
+      "enabled": true,
+      "firstName": "Jefe",
+      "lastName": "Milagro",
+      "email": "jefe.milagro@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "jefe.naranjito",
+      "enabled": true,
+      "firstName": "Jefe",
+      "lastName": "Naranjito",
+      "email": "jefe.naranjito@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "jefe.yaguachi",
+      "enabled": true,
+      "firstName": "Jefe",
+      "lastName": "Yaguachi",
+      "email": "jefe.yaguachi@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "operador1",
+      "enabled": true,
+      "firstName": "Operador",
+      "lastName": "Uno",
+      "email": "operador1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "operador2",
+      "enabled": true,
+      "firstName": "Operador",
+      "lastName": "Dos",
+      "email": "operador2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "bodega1",
+      "enabled": true,
+      "firstName": "Bodega",
+      "lastName": "Uno",
+      "email": "bodega1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "bodega2",
+      "enabled": true,
+      "firstName": "Bodega",
+      "lastName": "Dos",
+      "email": "bodega2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "taller1",
+      "enabled": true,
+      "firstName": "Taller",
+      "lastName": "Uno",
+      "email": "taller1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "sig1",
+      "enabled": true,
+      "firstName": "Analista",
+      "lastName": "SIG",
+      "email": "sig1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "sig2",
+      "enabled": true,
+      "firstName": "Analista",
+      "lastName": "SIG 2",
+      "email": "sig2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "comercial1",
+      "enabled": true,
+      "firstName": "Analista",
+      "lastName": "Comercial",
+      "email": "comercial1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "seguridad1",
+      "enabled": true,
+      "firstName": "Seguridad",
+      "lastName": "Industrial",
+      "email": "seguridad1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "guardia.alfa3",
+      "enabled": true,
+      "firstName": "Guardia",
+      "lastName": "Alfa 3",
+      "email": "guardia.alfa3@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "auditor1",
+      "enabled": true,
+      "firstName": "Auditor",
+      "lastName": "Interno",
+      "email": "auditor1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "planificacion1",
+      "enabled": true,
+      "firstName": "Planificación",
+      "lastName": "Uno",
+      "email": "planificacion1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "th1",
+      "enabled": true,
+      "firstName": "Talento",
+      "lastName": "Humano",
+      "email": "th1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "c01.jefe",
+      "enabled": true,
+      "firstName": "Jefe",
+      "lastName": "Cuadrilla C01",
+      "email": "c01.jefe@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "c01.liniero1",
+      "enabled": true,
+      "firstName": "Liniero",
+      "lastName": "C01-1",
+      "email": "c01.liniero1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "c01.liniero2",
+      "enabled": true,
+      "firstName": "Liniero",
+      "lastName": "C01-2",
+      "email": "c01.liniero2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    }
+  ]
+}

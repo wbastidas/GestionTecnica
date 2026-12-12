@@ -1,0 +1,75 @@
+# Arquitectura
+
+```
+Internet / red CNEL
+        │ HTTPS (443)                          HTTPS (9443, solo GET)
+        ▼                                              ▼
+┌──────────────────────────────────────────────────────────────┐
+│ nginx: TLS · ModSecurity + OWASP CRS · límites · CSP · PWA     │
+└──────┬───────────────────────┬─────────────────────┬─────────┘
+       │ /api                  │ /auth                │ URL firmadas
+       ▼                       ▼                      ▼
+┌──────────────┐        ┌────────────┐          ┌──────────┐
+│ api (FastAPI)│◄──────►│ keycloak   │          │ minio    │
+│ worker, beat │  OIDC  │ (2FA, AD)  │          │ (objetos)│
+└──┬────┬───┬──┘        └─────┬──────┘          └──────────┘
+   │    │   │                 │
+   │    │   └──► redis (sesiones, cola)
+   │    └──────► mariadb 11.4 (gestion, keycloak)
+   │
+   └──► conectores: SIG (geodatabase), OT, ADMS, Hunter, comercial  [simulado | real]
+
+whatsapp-reader ──HMAC──► api /api/internal/whatsapp (red interna, nunca expuesto por Nginx)
+```
+
+## Backend (`backend/`)
+
+- `app/api/`: rutas REST por módulo (`transformadores`, `sig`, `analitica`, `operaciones`, `horas_extras`, `incidentes`, `admin`, `inicio`, `archivos`, `auth`).
+- `app/services/`: reglas de negocio (máquina de estados del transformador, verificación SIG, cálculo térmico, índice de riesgo, intérprete de mensajes, armado de horas extras…).
+- `app/connectors/`: interfaz común con dos implementaciones, `simulado/` (datos ficticios y deterministas) y `reales/` (geodatabase y servicios web). Se elige por conector con `GT_CONECTOR_*`.
+- `app/security/`: sesiones del lado del servidor (BFF), OIDC con PKCE, permisos y ámbito de datos, CSRF.
+- `app/core/`: auditoría encadenada, archivos (MinIO o disco local), parámetros, esquema específico de MariaDB.
+- `app/tasks/`: Celery (planificación en hora de Guayaquil).
+- `alembic/`: migraciones. La migración inicial crea las tablas y aplica las funciones propias de MariaDB.
+
+### Base de datos (MariaDB 11.4)
+
+| Función | Cómo se implementa |
+| --- | --- |
+| Historial de cambios | `WITH SYSTEM VERSIONING` en red, transformadores, puntos de instalación, catálogos, usuarios, roles, parámetros y personal. Se consulta con `FOR SYSTEM_TIME AS OF` (ficha “tal como estaba en” una fecha). |
+| Registros inalterables | Disparadores `BEFORE UPDATE/DELETE` que rechazan cambios en `auditoria`, `evento_transformador`, `mensaje_crudo`, `aprobacion`, `historial_estado`, `alarma_historial` y `evento_foto`. Las correcciones se hacen con un evento de anulación, nunca editando. |
+| Datos espaciales | Columna `geom POINT SRID 4326` mantenida por disparadores en `poste`, `punto_instalacion` e `incidente`, con índice espacial. |
+| Auditoría | Cada registro guarda la huella SHA-256 del anterior; `/api/admin/auditoria/verificar` recorre la cadena. |
+
+Todas las fechas se guardan en UTC y se muestran en hora de Ecuador (America/Guayaquil).
+
+### Ámbito de datos y roles
+
+Cada usuario tiene roles (permisos) y un ámbito: toda la unidad de negocio, una zona, una subestación o un alimentador. Las consultas se filtran por ámbito en el servidor. Roles incluidos: ADMIN, DIRECTOR, JEFE, OPERADOR, BODEGUERO, TALLER, ANALISTA_SIG, COMERCIAL, SEGURIDAD, GUARDIA, CUADRILLA, AUDITOR, PLANIFICACION y TALENTO_HUMANO.
+
+Segregación de funciones aplicada en el servidor:
+- Quien ingresa un transformador a bodega no aprueba su recepción.
+- Quien registra un movimiento o propone una baja no lo aprueba; la baja requiere jefe y director distintos.
+- El trabajador no aprueba sus horas extras; jefe y director deben ser personas distintas.
+- Quien resuelve un incidente no lo cierra.
+- Un administrador no cambia sus propios roles; los parámetros los aprueba un administrador distinto del que los propone.
+
+## Frontend (`frontend/`)
+
+React 19 con UI5 Web Components (tema SAP Horizon), en español de Ecuador. Es una PWA instalable:
+- Service worker (Workbox) con precarga de la aplicación y caché de catálogos para trabajar sin señal.
+- Bandeja de salida en IndexedDB: el reporte diario, los incidentes del formulario de guardias y sus fotos se guardan en el teléfono y se envían al volver la conexión. El servidor es idempotente por `client_uuid`.
+- Mapas con MapLibre GL; la fuente de teselas se configura con `GT_MAPA_TESELAS_URL` (puede ser un servidor propio de CNEL).
+- Las fuentes tipográficas se sirven desde el propio servidor (sin CDN externos) para cumplir la CSP.
+
+## Tareas programadas
+
+| Tarea | Frecuencia (hora de Ecuador) |
+| --- | --- |
+| Verificación SIG ↔ sistema y alarmas | 02:00 diaria |
+| Escalamiento de alarmas vencidas | cada hora |
+| Sincronización de OT | cada 15 min |
+| Eventos ADMS | cada 5 min |
+| Cargabilidad y riesgo del mes anterior | día 2 a las 03:00 |
+| Solicitudes de horas extras del día | 23:40 |
+| Vigilancia del lector de WhatsApp | cada 5 min |

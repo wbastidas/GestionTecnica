@@ -1,0 +1,98 @@
+"""Tareas en segundo plano. Cada una abre su propia sesión y registra su resultado."""
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+
+from sqlalchemy import select
+
+from app.core import auditoria, parametros
+from app.core.utilidades import a_local, notificar, usuarios_con_rol
+from app.db import SessionLocal, ahora
+from app.models import EstadoLectorWhatsapp, Usuario
+from app.services import cargabilidad, horas_extras, ingesta, riesgo, sig_sync
+from app.tasks.celery_app import celery
+
+log = logging.getLogger("tareas")
+
+
+def _sistema(db):
+    return db.scalar(select(Usuario).where(Usuario.username == "sistema"))
+
+
+@celery.task
+def sig_verificacion() -> dict:
+    with SessionLocal() as db:
+        ej = sig_sync.ejecutar(db, "PROGRAMADA", _sistema(db))
+        db.commit()
+        return {"id": ej.id, "estado": ej.estado, "alarmas": ej.alarmas_creadas}
+
+
+@celery.task
+def escalar_alarmas() -> int:
+    with SessionLocal() as db:
+        n = sig_sync.escalar_vencidas(db)
+        db.commit()
+        return n
+
+
+@celery.task
+def sincronizar_ot() -> int:
+    with SessionLocal() as db:
+        n = ingesta.sincronizar_ot(db, ahora() - timedelta(days=2), ahora() + timedelta(hours=12))
+        db.commit()
+        return n
+
+
+@celery.task
+def sincronizar_adms() -> int:
+    with SessionLocal() as db:
+        n = ingesta.sincronizar_adms(db, ahora() - timedelta(hours=6), ahora())
+        db.commit()
+        return n
+
+
+def _mes_anterior(hoy: date) -> str:
+    return (hoy.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+
+@celery.task
+def calculo_mensual(periodo: str | None = None) -> dict:
+    periodo = periodo or _mes_anterior(a_local(ahora()).date())
+    with SessionLocal() as db:
+        datos = ingesta.cargar_datos_carga(db, periodo)
+        db.commit()
+        c = cargabilidad.calcular(db, periodo)
+        db.commit()
+        r = riesgo.calcular(db, periodo)
+        auditoria.registrar(db, "CALCULO_MENSUAL", usuario=_sistema(db), detalle={"periodo": periodo})
+        db.commit()
+        return {"datos": datos, "cargabilidad": c.get("bandas"), "riesgo": r.get("bandas")}
+
+
+@celery.task
+def horas_extras_del_dia(dia: str | None = None) -> int:
+    d = date.fromisoformat(dia) if dia else a_local(ahora()).date()
+    with SessionLocal() as db:
+        n = horas_extras.generar_automatico(db, d)
+        db.commit()
+        return n
+
+
+@celery.task
+def vigilar_lector() -> str:
+    """Si el lector deja de reportar, se alerta (una vez por caída)."""
+    with SessionLocal() as db:
+        limite = parametros.obtener(db, "inc.lector_sin_latido_min")
+        ult = db.scalar(select(EstadoLectorWhatsapp).order_by(EstadoLectorWhatsapp.id.desc()).limit(1))
+        if ult is None or ult.estado == "SIN_LATIDO":
+            return "sin cambios"
+        if ahora() - ult.fecha > timedelta(minutes=limite):
+            db.add(EstadoLectorWhatsapp(estado="SIN_LATIDO", detalle=f"Sin latido desde {a_local(ult.fecha):%H:%M}"))
+            notificar(db, usuarios_con_rol(db, "ADMIN") + usuarios_con_rol(db, "OPERADOR"),
+                      "Lector de WhatsApp sin latido",
+                      "Los reportes de los grupos de WhatsApp no están entrando. Revise el equipo del lector.",
+                      "/incidentes/lector", "ERROR")
+            db.commit()
+            return "alerta"
+        return "ok"

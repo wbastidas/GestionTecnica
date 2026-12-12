@@ -1,0 +1,25 @@
+# Secretos y configuración local
+.env
+*.pem
+*.key
+infra/certs/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+# Generados por frontend/scripts/fuentes.mjs desde node_modules
+frontend/public/fonts/
+frontend/src/fuentes.css
+
+# Varios
+.DS_Store
+*.log

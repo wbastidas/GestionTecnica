@@ -1,0 +1,104 @@
+"""Configuración de la aplicación (variables de entorno, nunca en el código)."""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="GT_", extra="ignore")
+
+    entorno: Literal["desarrollo", "pruebas", "produccion"] = "desarrollo"
+    nombre_unidad: str = "UN Milagro"
+    codigo_unidad: str = "MIL"
+    zona_horaria: str = "America/Guayaquil"
+
+    # Base de datos
+    database_url: str = "mysql+pymysql://gestion:gestion@localhost:3306/gestion?charset=utf8mb4"
+
+    # Redis (sesiones, límites de petición, Celery)
+    redis_url: str = "redis://localhost:6379/0"
+    usar_redis: bool = False  # en desarrollo/pruebas se puede usar memoria
+
+    # Almacenamiento de archivos
+    storage_backend: Literal["minio", "local"] = "local"
+    storage_local_dir: str = "/tmp/gestion-archivos"
+    minio_endpoint: str = "minio:9000"
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
+    minio_secure: bool = False
+    # Dirección pública de MinIO para las URL firmadas (Nginx la publica conservando el Host)
+    minio_endpoint_publico: str = "localhost:9443"
+    minio_publico_seguro: bool = True
+    minio_region: str = "us-east-1"
+    minio_url_firmada_minutos: int = 5
+    archivo_max_mb: int = 15
+    clamav_host: str = ""  # vacío = sin antivirus (solo desarrollo)
+    clamav_port: int = 3310
+
+    # Identidad
+    auth_mode: Literal["oidc", "dev"] = "dev"
+    oidc_issuer: str = "http://localhost:8080/realms/cnel"
+    oidc_issuer_interno: str = ""  # URL alcanzable desde la API (red interna)
+    oidc_client_id: str = "gestion-tecnica"
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = "https://localhost/api/auth/callback"
+    oidc_exigir_mfa: bool = True  # exige claim amr con otp/webauthn
+    url_publica: str = "https://localhost"
+    # Mapa base (teselas raster). Vacío = mapa sin fondo. CNEL puede usar su propio servidor de teselas.
+    mapa_teselas_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+    secret_key: str = Field(default="cambie-esta-clave-en-produccion-0123456789")
+    sesion_inactividad_min: int = 30
+    sesion_rotacion_min: int = 10
+    sesion_max_horas: int = 12
+    cookie_secure: bool = True
+
+    # Límite de peticiones por usuario (por minuto)
+    limite_peticiones_usuario: int = 300
+
+    # Conectores: "simulado" o "real"
+    conector_sig: Literal["simulado", "real"] = "simulado"
+    conector_ot: Literal["simulado", "real"] = "simulado"
+    conector_adms: Literal["simulado", "real"] = "simulado"
+    conector_hunter: Literal["simulado", "real"] = "simulado"
+    conector_comercial: Literal["simulado", "real"] = "simulado"
+
+    sig_database_url: str = ""  # oracle+oracledb://... o mssql+pyodbc://...
+    sig_epsg_origen: int = 32717
+    sig_mapeo_archivo: str = ""  # JSON con nombres de vistas y campos
+    ot_api_url: str = ""
+    ot_api_token: str = ""
+    adms_api_url: str = ""
+    adms_api_token: str = ""
+    hunter_api_url: str = ""
+    hunter_api_token: str = ""
+    comercial_api_url: str = ""
+    comercial_api_token: str = ""
+
+    # Canal interno del lector de WhatsApp (HMAC)
+    whatsapp_hmac_secret: str = "cambie-este-secreto-whatsapp"
+
+    @property
+    def es_produccion(self) -> bool:
+        return self.entorno == "produccion"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    if s.es_produccion:
+        if s.auth_mode != "oidc":
+            raise RuntimeError("En producción solo se permite autenticación OIDC (Keycloak)")
+        if "cambie" in s.secret_key or len(s.secret_key) < 32:
+            raise RuntimeError("GT_SECRET_KEY no es segura para producción")
+        if "cambie" in s.whatsapp_hmac_secret:
+            raise RuntimeError("GT_WHATSAPP_HMAC_SECRET no es seguro para producción")
+        if s.storage_backend != "minio":
+            raise RuntimeError("En producción los archivos deben ir a MinIO")
+        if not s.clamav_host:
+            raise RuntimeError("En producción se exige antivirus ClamAV para archivos")
+    return s

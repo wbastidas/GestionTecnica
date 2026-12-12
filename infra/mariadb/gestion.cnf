@@ -1,0 +1,8 @@
+[mariadb]
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+default-time-zone = '+00:00'
+# Historial de versiones (system versioning) y tablas de solo agregar dependen de triggers: sin binlog en desarrollo.
+max_allowed_packet = 64M
+innodb_buffer_pool_size = 512M
+system_versioning_alter_history = KEEP
