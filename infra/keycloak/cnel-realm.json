@@ -477,6 +477,42 @@
       ]
     },
     {
+      "username": "compras1",
+      "enabled": true,
+      "firstName": "Compras",
+      "lastName": "Públicas 1",
+      "email": "compras1@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
+      "username": "compras2",
+      "enabled": true,
+      "firstName": "Compras",
+      "lastName": "Públicas 2",
+      "email": "compras2@ejemplo.invalid",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${GT_KC_CLAVE_DEMO}",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    },
+    {
       "username": "c01.jefe",
       "enabled": true,
       "firstName": "Jefe",

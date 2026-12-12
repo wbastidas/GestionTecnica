@@ -26,6 +26,7 @@ from app.models.catalogos import (  # noqa: F401
     CatalogoPerdidas,
     TipoIncidente,
 )
+from app.models.contratacion import ProcesoContratacion, ProcesoDocumento, ProcesoEtapa  # noqa: F401
 from app.models.horas_extras import EventoAdms, EvidenciaHE, Feriado, RecorridoGps, SolicitudHE  # noqa: F401
 from app.models.incidentes import (  # noqa: F401
     Asignacion,
@@ -85,7 +86,7 @@ TABLAS_VERSIONADAS = [
     "zona", "subestacion", "alimentador", "poste", "estructura_sig", "cliente", "cliente_transformador",
     "sig_transformador", "transformador", "punto_instalacion", "catalogo_estructura", "catalogo_material",
     "catalogo_actividad", "catalogo_perdidas", "tipo_incidente", "usuario", "usuario_rol", "ambito", "parametro", "persona",
-    "cuadrilla", "rol_permiso",
+    "cuadrilla", "rol_permiso", "proceso_contratacion", "proceso_etapa", "proceso_documento",
 ]
 # Tablas de solo agregar (triggers que impiden UPDATE/DELETE)
 TABLAS_SOLO_AGREGAR = ["auditoria", "evento_transformador", "mensaje_crudo", "aprobacion", "historial_estado",

@@ -35,9 +35,14 @@ const Usuarios = p(() => import('./paginas/admin/Usuarios'));
 const Parametros = p(() => import('./paginas/admin/Parametros'));
 const Catalogos = p(() => import('./paginas/admin/Catalogos'));
 const Conectores = p(() => import('./paginas/admin/Conectores'));
+const Procesos = p(() => import('./paginas/contratacion/Procesos'));
+const Proceso = p(() => import('./paginas/contratacion/Proceso'));
+const TableroContratacion = p(() => import('./paginas/contratacion/Tablero'));
+const CatalogoContratacion = p(() => import('./paginas/contratacion/Catalogo'));
 const Auditoria = p(() => import('./paginas/admin/Auditoria'));
 
 const HE = ['he.solicitar', 'he.ver', 'he.aprobar_jefe', 'he.aprobar_director', 'he.exportar'];
+const CON = ['contratos.ver', 'contratos.gestionar', 'contratos.revisar'];
 
 /** Guarda de ruta: los permisos coinciden con los del menú; la API vuelve a verificarlos en cada petición. */
 function Con({ p: permisos, children }: { p: string[]; children: ReactNode }) {
@@ -85,6 +90,10 @@ export default function App() {
           <Route path="/incidentes/lector" element={<Con p={['inc.ver', 'admin.conectores']}><Tablero /></Con>} />
           <Route path="/incidentes/nuevo" element={<Con p={['inc.reportar']}><NuevoIncidente /></Con>} />
           <Route path="/incidentes/:id" element={<Con p={['inc.ver', 'inc.cuadrilla']}><Bandeja /></Con>} />
+          <Route path="/contratacion" element={<Con p={[...CON]}><Procesos /></Con>} />
+          <Route path="/contratacion/tablero" element={<Con p={[...CON]}><TableroContratacion /></Con>} />
+          <Route path="/contratacion/catalogo" element={<Con p={[...CON]}><CatalogoContratacion /></Con>} />
+          <Route path="/contratacion/:id" element={<Con p={[...CON]}><Proceso /></Con>} />
           <Route path="/admin/usuarios" element={<Con p={['admin.usuarios']}><Usuarios /></Con>} />
           <Route path="/admin/parametros" element={<Con p={['admin.parametros']}><Parametros /></Con>} />
           <Route path="/admin/catalogos" element={<Con p={['admin.catalogos']}><Catalogos /></Con>} />

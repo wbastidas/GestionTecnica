@@ -65,6 +65,11 @@ const MENU: Entrada[] = [
     { texto: 'Bandeja', ruta: '/incidentes', permisos: ['inc.ver', 'inc.cuadrilla'] },
     { texto: 'Tablero', ruta: '/incidentes/tablero', permisos: ['inc.ver'] },
   ] },
+  { texto: 'Contratación pública', icono: 'document-text', permisos: ['contratos.ver', 'contratos.gestionar', 'contratos.revisar'], hijos: [
+    { texto: 'Procesos', ruta: '/contratacion', permisos: ['contratos.ver', 'contratos.gestionar', 'contratos.revisar'] },
+    { texto: 'Tablero', ruta: '/contratacion/tablero', permisos: ['contratos.ver', 'contratos.gestionar', 'contratos.revisar'] },
+    { texto: 'Procedimientos y requisitos', ruta: '/contratacion/catalogo', permisos: ['contratos.ver', 'contratos.gestionar', 'contratos.revisar'] },
+  ] },
   { texto: 'Administración', icono: 'action-settings', permisos: ['admin.usuarios', 'admin.parametros', 'admin.conectores', 'admin.catalogos', 'auditoria.ver'], hijos: [
     { texto: 'Usuarios y roles', ruta: '/admin/usuarios', permisos: ['admin.usuarios'] },
     { texto: 'Parámetros', ruta: '/admin/parametros', permisos: ['admin.parametros'] },

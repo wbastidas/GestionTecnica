@@ -49,6 +49,10 @@ PERMISOS: dict[str, str] = {
     # Seguridad industrial
     "seg.registrar": "Registrar inspecciones de seguridad",
     "seg.aprobar": "Aprobar informes de seguridad",
+    # Contratación pública (fases preparatoria y precontractual)
+    "contratos.ver": "Consultar procesos de contratación pública",
+    "contratos.gestionar": "Crear procesos, cargar documentos, avanzar etapas y registrar el cierre",
+    "contratos.revisar": "Revisar (aprobar u observar) documentos de contratación",
     # Transversal
     "datos_personales.ver": "Ver cédulas y teléfonos sin enmascarar (queda registrado)",
     "admin.usuarios": "Administrar usuarios, roles y ámbitos",
@@ -58,7 +62,8 @@ PERMISOS: dict[str, str] = {
     "auditoria.ver": "Consultar auditoría completa",
 }
 
-_LECTURA_GENERAL = ["trafo.ver", "sig.ver", "carga.ver", "riesgo.ver", "ot.ver", "reporte.ver", "inc.ver", "he.ver"]
+_LECTURA_GENERAL = ["trafo.ver", "sig.ver", "carga.ver", "riesgo.ver", "ot.ver", "reporte.ver", "inc.ver", "he.ver",
+                    "contratos.ver"]
 
 ROLES: dict[str, dict] = {
     "ADMIN": {"nombre": "Administrador", "permisos": ["admin.usuarios", "admin.catalogos", "admin.parametros",
@@ -91,6 +96,14 @@ ROLES: dict[str, dict] = {
     "PLANIFICACION": {"nombre": "Planificación", "permisos": [
         "trafo.ver", "carga.ver", "carga.calcular", "carga.datos", "riesgo.ver", "riesgo.calcular", "sig.ver"]},
     "TALENTO_HUMANO": {"nombre": "Talento Humano", "permisos": ["he.ver", "he.exportar"]},
+    "CONTRATACION": {"nombre": "Contratación pública", "permisos": [
+        "contratos.ver", "contratos.gestionar", "contratos.revisar", "he.solicitar"]},
+}
+
+# Permisos nuevos para roles que ya existen en instalaciones anteriores. Se otorgan una sola vez (queda marcado),
+# así un administrador puede quitarlos después sin que vuelvan en el siguiente arranque.
+ACTUALIZACIONES_ROLES: dict[str, dict[str, list[str]]] = {
+    "2026-12-contratacion": {"DIRECTOR": ["contratos.ver"], "JEFE": ["contratos.ver"], "AUDITOR": ["contratos.ver"]},
 }
 
 # Vista inicial por rol (sección 2: "Cada rol tiene una vista inicial propia")
@@ -103,4 +116,5 @@ VISTA_INICIAL = {
     "TALLER": "/transformadores?estado=EN_TALLER",
     "ANALISTA_SIG": "/sig/alarmas",
     "TALENTO_HUMANO": "/horas-extras/exportar",
+    "CONTRATACION": "/contratacion",
 }

@@ -70,6 +70,10 @@ export default function Inicio() {
               <Text>{Object.entries(m.horas_extras.por_estado).map(([k, v]) => `${etiqueta(k)}: ${v}`).join(' · ') || 'Sin pendientes'}</Text>
             </Mosaico>
           )}
+          {m.contratacion && (
+            <Mosaico titulo="Contratación pública" sub={`${m.contratacion.vencidos} con etapa vencida · ${m.contratacion.por_revisar} documentos por revisar`}
+              cifra={`${m.contratacion.abiertos} en curso`} ruta="/contratacion" icono="document-text" />
+          )}
           {m.transformadores && (
             <Mosaico titulo="Transformadores" sub="Por estado" cifra={numero(m.transformadores.total)} ruta="/transformadores" icono="energy-saving-lightbulb">
               <Text>{Object.entries(m.transformadores.por_estado).map(([k, v]) => `${etiqueta(k)}: ${v}`).join(' · ')}</Text>

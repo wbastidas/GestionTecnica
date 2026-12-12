@@ -60,16 +60,18 @@ export interface Columna {
   hAlign?: 'Begin' | 'End' | 'Center';
 }
 
-export function Tabla({ datos, columnas, alClic, filas = 15, cargando = false, sinDatos = 'Sin registros' }: {
+export function Tabla({ datos, columnas, alClic, filas = 15, cargando = false, sinDatos = 'Sin registros', altoFila }: {
   datos: any[] | undefined;
   columnas: Columna[];
   alClic?: (fila: any) => void;
   filas?: number;
   cargando?: boolean;
   sinDatos?: string;
+  altoFila?: number;
 }) {
   return (
     <AnalyticalTable
+      rowHeight={altoFila}
       data={datos ?? []}
       columns={columnas as any}
       visibleRows={filas}

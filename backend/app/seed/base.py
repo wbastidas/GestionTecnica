@@ -23,11 +23,12 @@ from app.models import (
     Permiso,
     Rol,
     RolPermiso,
+    Secuencia,
     TipoIncidente,
     Usuario,
     UsuarioRol,
 )
-from app.security.permisos import PERMISOS, ROLES
+from app.security.permisos import ACTUALIZACIONES_ROLES, PERMISOS, ROLES
 from app.services.interprete import TIPOS
 
 INICIO = date(2020, 1, 1)
@@ -119,6 +120,17 @@ def sembrar_base(db: Session, catalogos_ejemplo: bool = True) -> None:
             db.flush()
             for p in cfg["permisos"]:
                 db.add(RolPermiso(rol_id=rol.id, permiso_id=perm[p].id))
+    db.flush()
+    for marca, cambios in ACTUALIZACIONES_ROLES.items():
+        clave = f"actualizacion_roles:{marca}"
+        if db.scalar(select(Secuencia).where(Secuencia.clave == clave)):
+            continue
+        for cod, permisos in cambios.items():
+            rol = db.scalar(select(Rol).where(Rol.codigo == cod))
+            for p in permisos if rol else []:
+                if not db.scalar(select(RolPermiso).where(RolPermiso.rol_id == rol.id, RolPermiso.permiso_id == perm[p].id)):
+                    db.add(RolPermiso(rol_id=rol.id, permiso_id=perm[p].id))
+        db.add(Secuencia(clave=clave, valor=1))
     parametros.sembrar(db)
     if db.scalar(select(Usuario).where(Usuario.username == "sistema")) is None:
         db.add(Usuario(username="sistema", nombre="Procesos automáticos del sistema", activo=False))

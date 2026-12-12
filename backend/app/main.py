@@ -16,6 +16,7 @@ from app.api import (
     analitica,
     archivos,
     auth,
+    contratacion,
     horas_extras,
     incidentes,
     inicio,
@@ -128,7 +129,8 @@ async def general(request: Request, exc: Exception):
 
 
 for r in (auth.router, inicio.router, archivos.router, red.router, transformadores.router, sig.router,
-          analitica.router, operaciones.router, horas_extras.router, incidentes.router, admin.router):
+          analitica.router, operaciones.router, horas_extras.router, incidentes.router, admin.router,
+          contratacion.router):
     app.include_router(r, prefix="/api")
 app.include_router(incidentes.interno, prefix="/api")
 

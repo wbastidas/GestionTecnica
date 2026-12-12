@@ -24,7 +24,7 @@ PERMISO_BUCKET = {
     "evidencias-he": {"he.solicitar", "seg.registrar"},
     "incidentes-media": {"inc.reportar", "inc.gestionar", "inc.cuadrilla"},
     "documentos": {"trafo.taller", "trafo.solicitar_baja", "sig.gestionar", "seg.registrar", "reporte.registrar",
-                   "trafo.excepcion", "trafo.aprobar_movimiento"},
+                   "trafo.excepcion", "trafo.aprobar_movimiento", "contratos.gestionar"},
 }
 
 

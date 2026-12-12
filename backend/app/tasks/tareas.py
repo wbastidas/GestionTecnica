@@ -10,7 +10,7 @@ from app.core import auditoria, parametros
 from app.core.utilidades import a_local, notificar, usuarios_con_rol
 from app.db import SessionLocal, ahora
 from app.models import EstadoLectorWhatsapp, Incidente, MensajeCrudo, Secuencia, Usuario
-from app.services import cargabilidad, horas_extras, ingesta, riesgo, sig_sync
+from app.services import cargabilidad, contratacion, horas_extras, ingesta, riesgo, sig_sync
 from app.tasks.celery_app import celery
 
 log = logging.getLogger("tareas")
@@ -139,5 +139,14 @@ def conservar_datos_personales() -> int:
         if n:
             auditoria.registrar(db, "DATOS_ANONIMIZAR", usuario=_sistema(db), entidad="incidente",
                                 detalle={"incidentes": n, "cerrados_antes_de": limite.isoformat(), "plazo_dias": dias})
+        db.commit()
+        return n
+
+
+@celery.task
+def contratacion_vencimientos() -> int:
+    """Avisa a los responsables de procesos de contratación con la etapa actual vencida."""
+    with SessionLocal() as db:
+        n = contratacion.avisar_vencidas(db)
         db.commit()
         return n

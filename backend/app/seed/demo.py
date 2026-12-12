@@ -40,6 +40,8 @@ USUARIOS = [
     ("auditor1", "Auditor (demo)", ["AUDITOR"], [("UN", None)]),
     ("planificacion1", "Planificación (demo)", ["PLANIFICACION"], [("UN", None)]),
     ("th1", "Talento Humano (demo)", ["TALENTO_HUMANO"], [("UN", None)]),
+    ("compras1", "Analista de compras públicas 1 (demo)", ["CONTRATACION"], [("UN", None)]),
+    ("compras2", "Analista de compras públicas 2 (demo)", ["CONTRATACION"], [("UN", None)]),
 ]
 
 
@@ -105,6 +107,8 @@ def sembrar_demo(db: Session, dias_ot: int = 7, calcular: bool = True) -> None:
         creados[j].jefe_id = creados["director"].id
     for u in ("operador1", "operador2", "taller1", "seguridad1", "bodega1", "bodega2"):
         creados[u].jefe_id = creados["jefe.milagro"].id
+    for u in ("compras1", "compras2"):
+        creados[u].jefe_id = creados["director"].id
     # Material entregado por bodega a las cuadrillas
     if not db.scalar(select(AsignacionMaterial.id).limit(1)):
         for cu in cuads.values():
@@ -130,6 +134,8 @@ def sembrar_demo(db: Session, dias_ot: int = 7, calcular: bool = True) -> None:
         log.info("Riesgo %s: %s", periodo, riesgo.calcular(db, periodo))
         db.commit()
     sembrar_incidentes(db, m, creados)
+    db.commit()
+    sembrar_contratacion(db)
     db.commit()
     # Horas extras armadas automáticamente con la evidencia de los últimos días
     from app.core.utilidades import a_local
@@ -182,10 +188,66 @@ def sembrar_incidentes(db: Session, m, creados: dict) -> None:
             inc.motivo_cierre = "Atendido (demo)"
 
 
+def completar_usuarios(db: Session) -> list[str]:
+    """Crea los usuarios de prueba que falten en una demostración ya cargada (por ejemplo, los de un
+    módulo nuevo) sin repetir el resto de la carga."""
+    sembrar_base(db)
+    zonas = {z.codigo: z.id for z in db.scalars(select(Zona))}
+    nuevos = []
+    for username, nombre, roles, ambitos in USUARIOS:
+        if db.scalar(select(Usuario.id).where(Usuario.username == username)):
+            continue
+        if any(c and c not in zonas for _, c in ambitos):
+            continue
+        u = Usuario(username=username, nombre=nombre or username, email=f"{username}@ejemplo.invalid")
+        db.add(u)
+        db.flush()
+        asignar(db, u, roles, [(n, zonas[c] if c else None) for n, c in ambitos])
+        nuevos.append(username)
+    director = db.scalar(select(Usuario).where(Usuario.username == "director"))
+    if director:
+        for u in db.scalars(select(Usuario).where(Usuario.username.in_(("compras1", "compras2")))):
+            u.jefe_id = u.jefe_id or director.id
+    db.flush()
+    return nuevos
+
+
+def sembrar_contratacion(db: Session) -> None:
+    """Procesos de contratación ficticios en distintas etapas (solo si no hay ninguno)."""
+    from types import SimpleNamespace
+
+    from app.models import ProcesoContratacion
+    from app.services import contratacion as srv
+
+    if db.scalar(select(ProcesoContratacion.id).limit(1)):
+        return
+    u1 = db.scalar(select(Usuario).where(Usuario.username == "compras1"))
+    if u1 is None:
+        return
+    ctx = SimpleNamespace(usuario=u1, ip=None)
+    ejemplos = [
+        ("Adquisición de transformadores monofásicos de 25 kVA (demo)", "BIEN", "SUBASTA", 185000, None),
+        ("Mantenimiento de redes de media tensión zona Naranjito (demo)", "OBRA", "LICITACION", 420000, None),
+        ("Consultoría para estudio de pérdidas no técnicas (demo)", "CONSULTORIA", "CONSULTORIA", 60000, None),
+        ("Compra de guantes dieléctricos clase 2 (demo)", "BIEN", "INFIMA", 4800, None),
+        ("Repuestos para reconectadores no catalogados (demo)", "BIEN", "REGIMEN_ESPECIAL", 38000, 5),
+        ("Reposición de postes derribados por temporal (demo)", "OBRA", "EMERGENCIA", 95000, None),
+    ]
+    for objeto, tipo, proc, monto, categoria in ejemplos:
+        srv.crear(db, ctx, {"objeto": objeto, "tipo_objeto": tipo, "procedimiento": proc,
+                            "presupuesto_referencial": monto, "categoria_especial": categoria,
+                            "unidad_requirente": "Dirección de Distribución (demo)", "cpc": "4621100"})
+    db.flush()
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, stream=sys.stdout)
     with SessionLocal() as s:
         if "--forzar" not in sys.argv and s.scalar(select(Usuario.id).where(Usuario.username == "admin")):
-            log.info("Los datos de demostración ya estaban cargados (use --forzar para repetir)")
+            nuevos = completar_usuarios(s)
+            sembrar_contratacion(s)
+            s.commit()
+            log.info("Los datos de demostración ya estaban cargados (use --forzar para repetir); usuarios nuevos: %s",
+                     ", ".join(nuevos) or "ninguno")
         else:
             sembrar_demo(s, calcular="--sin-calculos" not in sys.argv)

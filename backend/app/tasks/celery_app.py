@@ -31,5 +31,8 @@ celery.conf.update(
         # Protección de datos: anonimiza contactos de incidentes cerrados fuera del plazo de conservación
         "conservacion-datos": {"task": "app.tasks.tareas.conservar_datos_personales",
                                "schedule": crontab(hour=3, minute=30)},
+        # Contratación pública: etapas vencidas según el cronograma de cada proceso
+        "contratacion-vencimientos": {"task": "app.tasks.tareas.contratacion_vencimientos",
+                                      "schedule": crontab(hour=7, minute=10)},
     },
 )

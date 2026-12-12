@@ -107,6 +107,17 @@ def inicio(ctx: Contexto = Depends(contexto), db: Session = Depends(get_db)):
         m["incidentes"] = {"abiertos": sum(pr.values()), "por_prioridad": pr,
                            "ultimas_24h": _contar(db, select(Incidente.id).where(
                                Incidente.creado_en >= ahora() - timedelta(hours=24)))}
+    if ctx.tiene("contratos.ver") or ctx.tiene("contratos.gestionar") or ctx.tiene("contratos.revisar"):
+        from app.models import ProcesoContratacion, ProcesoDocumento
+        from app.services import contratacion as srv_con
+
+        abiertos = list(db.scalars(select(ProcesoContratacion).where(ProcesoContratacion.estado.in_(srv_con.ABIERTOS))))
+        resumen = srv_con.resumen_lista(db, abiertos)
+        m["contratacion"] = {
+            "abiertos": len(abiertos), "vencidos": sum(r["vencida"] for r in resumen.values()),
+            "por_revisar": _contar(db, select(ProcesoDocumento.id).join(
+                ProcesoContratacion, ProcesoContratacion.id == ProcesoDocumento.proceso_id).where(
+                ProcesoDocumento.estado == "CARGADO", ProcesoContratacion.estado.in_(srv_con.ABIERTOS)))}
     m["notificaciones"] = {"no_leidas": _contar(db, select(Notificacion.id).where(
         Notificacion.usuario_id == ctx.usuario.id, Notificacion.leida.is_(False)))}
     return m
