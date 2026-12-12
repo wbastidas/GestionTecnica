@@ -193,6 +193,16 @@ def tablero(horas: int = 24, ctx: Contexto = Depends(requiere("inc.ver")), db: S
 
 
 def _lector(db: Session, e: EstadoLectorWhatsapp | None) -> dict:
+    cfg = get_settings()
+    if not cfg.whatsapp_lee_web:
+        # Solo WhatsApp Business: el estado es la llegada de mensajes por el webhook de Meta
+        ultimo = db.scalar(select(func.max(MensajeCrudo.recibido_en)).where(
+            MensajeCrudo.origen == "WHATSAPP", MensajeCrudo.grupo == cfg.whatsapp_business_etiqueta))
+        horas = parametros.obtener(db, "inc.lector_sin_mensajes_h")
+        sin = ultimo is None or ahora() - ultimo > timedelta(hours=horas)
+        return {"estado": "BUSINESS", "modo": "business", "ultimo_latido": ultimo, "alerta": sin,
+                "detalle": "WhatsApp Business (webhook de Meta, solo lectura): " + (
+                    f"sin mensajes en {horas} h" if sin else "recibiendo mensajes")}
     limite = parametros.obtener(db, "inc.lector_sin_latido_min")
     if e is None:
         return {"estado": "SIN_DATOS", "alerta": True, "detalle": "El lector de WhatsApp no ha reportado"}

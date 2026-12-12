@@ -59,6 +59,15 @@ server {
     # El canal del lector de WhatsApp es solo interno (red de contenedores), nunca desde Internet
     location /api/internal/ { return 404; }
 
+    # Webhook de WhatsApp Business: lo llama Meta (sin sesión); la API exige la firma X-Hub-Signature-256
+    # y responde 404 si GT_WHATSAPP_MODO no incluye business
+    location = /api/whatsapp-business/webhook {
+        limit_except GET POST { deny all; }
+        client_max_body_size 1m;
+        limit_req zone=gt_auth burst=40 nodelay;
+        include includes/gt_proxy_api.conf;
+    }
+
     location /api/auth/ {
         limit_req zone=gt_auth burst=20 nodelay;
         include includes/gt_proxy_api.conf;

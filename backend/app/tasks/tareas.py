@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import func, or_, select
 
+from app.config import get_settings
 from app.core import auditoria, parametros
 from app.core.utilidades import a_local, notificar, usuarios_con_rol
 from app.db import SessionLocal, ahora
@@ -83,6 +84,11 @@ def horas_extras_del_dia(dia: str | None = None) -> int:
 def vigilar_lector() -> str:
     """Si el lector deja de reportar, se alerta (una vez por caída)."""
     with SessionLocal() as db:
+        if not get_settings().whatsapp_lee_web:
+            # Solo WhatsApp Business: Meta llama al webhook cuando hay mensajes; no hay latido que vigilar
+            alerta = _sin_mensajes(db)
+            db.commit()
+            return "alerta sin mensajes" if alerta else "ok"
         limite = parametros.obtener(db, "inc.lector_sin_latido_min")
         ult = db.scalar(select(EstadoLectorWhatsapp).order_by(EstadoLectorWhatsapp.id.desc()).limit(1))
         if ult is None or ult.estado == "SIN_LATIDO":
@@ -117,9 +123,13 @@ def _sin_mensajes(db) -> bool:
         marca = Secuencia(clave="alerta_lector_sin_mensajes", valor=0)
         db.add(marca)
     marca.valor = int(ahora().timestamp())
-    notificar(db, usuarios_con_rol(db, "ADMIN"), "Lector de WhatsApp sin mensajes nuevos",
-              f"El lector está conectado pero no ha leído mensajes en {horas} h. Verifique que los grupos tengan "
-              "actividad y, si la tienen, ajuste los selectores (docs/lector-whatsapp.md).", "/incidentes/lector", "ERROR")
+    if get_settings().whatsapp_lee_web:
+        texto = (f"El lector está conectado pero no ha leído mensajes en {horas} h. Verifique que los grupos tengan "
+                 "actividad y, si la tienen, ajuste los selectores (docs/lector-whatsapp.md).")
+    else:
+        texto = (f"No llegan mensajes de WhatsApp Business desde hace {horas} h. Revise en Meta que el webhook siga "
+                 "suscrito y que el secreto de la aplicación no haya cambiado (docs/lector-whatsapp.md).")
+    notificar(db, usuarios_con_rol(db, "ADMIN"), "WhatsApp sin mensajes nuevos", texto, "/incidentes/lector", "ERROR")
     return True
 
 

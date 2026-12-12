@@ -28,6 +28,7 @@ log = logging.getLogger("lector")
 API = os.environ.get("LECTOR_API_URL", "http://api:8000/api/internal/whatsapp")
 SECRETO = os.environ.get("GT_WHATSAPP_HMAC_SECRET", "")
 MODO = os.environ.get("LECTOR_MODO", "simulado")
+FUENTE = os.environ.get("GT_WHATSAPP_MODO", "web")  # web, business o ambos
 GRUPOS = [g.strip() for g in os.environ.get("LECTOR_GRUPOS", "").split(",") if g.strip()]
 INTERVALO = int(os.environ.get("LECTOR_INTERVALO_SEG", "60"))
 DATOS = Path(os.environ.get("LECTOR_DATOS", "/datos"))
@@ -219,6 +220,12 @@ def main() -> int:
         return 2
     signal.signal(signal.SIGTERM, _senal)
     signal.signal(signal.SIGINT, _senal)
+    if FUENTE == "business":
+        # Los mensajes llegan por el webhook oficial de WhatsApp Business: este lector queda en reposo
+        log.info("GT_WHATSAPP_MODO=business: el lector de WhatsApp Web no se usa; queda en reposo")
+        while not _parar:
+            time.sleep(5)
+        return 0
     with httpx.Client() as cliente:
         log.info("Lector de WhatsApp en modo %s", MODO)
         (bucle_real if MODO == "real" else bucle_simulado)(cliente)

@@ -24,6 +24,7 @@ from app.api import (
     red,
     sig,
     transformadores,
+    whatsapp_business,
 )
 from app.config import get_settings
 from app.core import metricas
@@ -133,6 +134,7 @@ for r in (auth.router, inicio.router, archivos.router, red.router, transformador
           contratacion.router):
     app.include_router(r, prefix="/api")
 app.include_router(incidentes.interno, prefix="/api")
+app.include_router(whatsapp_business.router, prefix="/api")
 
 
 @app.get("/api/config", tags=["Infraestructura"], summary="Configuración pública para la interfaz")

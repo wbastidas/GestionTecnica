@@ -193,6 +193,7 @@ services:
       LECTOR_GRUPOS: ${LECTOR_GRUPOS:-}
       LECTOR_INTERVALO_SEG: ${LECTOR_INTERVALO_SEG:-120}
       LECTOR_API_URL: http://api:8000/api/internal/whatsapp
+      GT_WHATSAPP_MODO: ${GT_WHATSAPP_MODO:-web}
       GT_WHATSAPP_HMAC_SECRET: ${GT_WHATSAPP_HMAC_SECRET}
     volumes: [lector:/datos]
     depends_on:

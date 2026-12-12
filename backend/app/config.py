@@ -89,6 +89,25 @@ class Settings(BaseSettings):
 
     # Canal interno del lector de WhatsApp (HMAC)
     whatsapp_hmac_secret: str = "cambie-este-secreto-whatsapp"
+    # Fuente de WhatsApp (siempre de solo lectura): web (lector de grupos), business (webhook de la API oficial
+    # de WhatsApp Business) o ambos
+    whatsapp_modo: str = "web"
+    whatsapp_business_verify_token: str = ""  # el mismo que se escribe en la configuración del webhook en Meta
+    whatsapp_business_app_secret: str = ""  # secreto de la aplicación de Meta: firma X-Hub-Signature-256
+    whatsapp_business_numeros: str = ""  # phone_number_id aceptados, separados por coma (vacío = cualquiera)
+    whatsapp_business_etiqueta: str = "WhatsApp Business"
+
+    @property
+    def whatsapp_lee_web(self) -> bool:
+        return self.whatsapp_modo in ("web", "ambos")
+
+    @property
+    def whatsapp_lee_business(self) -> bool:
+        return self.whatsapp_modo in ("business", "ambos")
+
+    @property
+    def whatsapp_business_numeros_set(self) -> set[str]:
+        return {x.strip() for x in self.whatsapp_business_numeros.split(",") if x.strip()}
 
     @property
     def es_produccion(self) -> bool:
@@ -105,6 +124,13 @@ def get_settings() -> Settings:
             raise RuntimeError("GT_SECRET_KEY no es segura para producción")
         if "cambie" in s.whatsapp_hmac_secret:
             raise RuntimeError("GT_WHATSAPP_HMAC_SECRET no es seguro para producción")
+        if s.whatsapp_modo not in ("web", "business", "ambos"):
+            raise RuntimeError("GT_WHATSAPP_MODO debe ser web, business o ambos")
+        if s.whatsapp_lee_business and (len(s.whatsapp_business_verify_token) < 24
+                                        or len(s.whatsapp_business_app_secret) < 16
+                                        or not s.whatsapp_business_numeros_set):
+            raise RuntimeError("WhatsApp Business: defina GT_WHATSAPP_BUSINESS_VERIFY_TOKEN (24+ caracteres), "
+                               "GT_WHATSAPP_BUSINESS_APP_SECRET y GT_WHATSAPP_BUSINESS_NUMEROS")
         if s.storage_backend != "minio":
             raise RuntimeError("En producción los archivos deben ir a MinIO")
         if not s.clamav_host:
