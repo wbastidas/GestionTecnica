@@ -50,7 +50,7 @@ router = APIRouter(prefix="/transformadores", tags=["Módulo 1 — Trazabilidad"
 
 
 @router.get("/diagrama", summary="Estados del ciclo de vida y transiciones permitidas")
-def diagrama():
+def diagrama(ctx: Contexto = Depends(requiere("trafo.ver"))):
     return srv.diagrama()
 
 

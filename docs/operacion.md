@@ -15,6 +15,7 @@
 | `GT_ADMIN_INICIAL` | usuario (el mismo de Keycloak/AD) que recibe el rol ADMIN si todavía no hay ningún administrador; no hace nada después |
 | `MINIO_KMS_SECRET_KEY`, `GT_RESPALDO_CLAVE` | claves de cifrado de MinIO y de los respaldos (`infra/generar-env.sh`) |
 | `GT_TLS_PROTOCOLOS` | `TLSv1.3` (por defecto) |
+| `GT_WHATSAPP_MODO` | `web`, `business` o `ambos`. Con `business` o `ambos`, la API no arranca sin `GT_WHATSAPP_BUSINESS_VERIFY_TOKEN` (24+ caracteres), `GT_WHATSAPP_BUSINESS_APP_SECRET` y `GT_WHATSAPP_BUSINESS_NUMEROS` (ver `docs/lector-whatsapp.md`) |
 
 `infra/generar-env.sh` crea `.env` con claves aleatorias y el archivo de claves de cifrado de MariaDB (`infra/mariadb/claves/claves.txt`). Si `.env` ya existe, solo agrega las variables nuevas de `.env.example`, sin tocar las que ya tienen valor. Al iniciar, la API aplica las migraciones y carga los catálogos base (roles, parámetros, pérdidas NTE INEN); los catálogos de ejemplo solo con `GT_CARGAR_DEMO=true`.
 
@@ -27,6 +28,7 @@ Si cambia el puerto HTTPS (`GT_PUERTO_HTTPS`), incluya el puerto en `GT_URL_PUBL
 3. Deshabilite o elimine los usuarios de demostración.
 4. El flujo `navegador-con-otp` exige TOTP a todos. Para WebAuthn (llaves de seguridad), agregue la ejecución correspondiente al subflujo.
 5. Restrinja `/auth/admin` a la red interna (regla en Nginx o en el balanceador).
+6. Keycloak importa `infra/keycloak/cnel-realm.json` solo si el realm no existe. Los usuarios agregados después al archivo (por ejemplo `compras1` y `compras2`, de contratación pública) se crean a mano en un realm ya importado; en el sistema, `python -m app.seed.demo` agrega los usuarios de demostración que falten sin repetir el resto de la carga.
 
 ## Respaldos
 

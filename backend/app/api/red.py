@@ -1,12 +1,14 @@
 """Consulta de la red (copia local del SIG), mapa y catálogos."""
 from __future__ import annotations
 
+import math
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.util import fila
-from app.core.utilidades import caja, distancia_m, no_encontrado
+from app.core.utilidades import ErrorNegocio, caja, distancia_m, no_encontrado
 from app.db import get_db
 from app.models import (
     Alimentador,
@@ -51,9 +53,15 @@ def alimentadores(zona_id: int | None = None, ctx: Contexto = Depends(contexto),
 @router.get("/red/postes", summary="Búsqueda de postes por código o cercanía (GPS)")
 def postes(q: str | None = None, lat: float | None = None, lon: float | None = None, radio_m: float = 150,
            ctx: Contexto = Depends(contexto), db: Session = Depends(get_db)):
+    if (lat is None) != (lon is None):
+        raise ErrorNegocio("Indique latitud y longitud juntas")
+    if lat is not None and not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ErrorNegocio("Coordenadas fuera de rango")
+    if not math.isfinite(radio_m) or radio_m <= 0:
+        raise ErrorNegocio("Radio inválido")
     consulta = select(Poste)
     if q:
-        consulta = consulta.where(or_(Poste.codigo.like(f"{q}%"), Poste.codigo_sig == q))
+        consulta = consulta.where(or_(Poste.codigo.like(f"{q[:60]}%"), Poste.codigo_sig == q[:60]))
     if lat is not None and lon is not None:
         a, b, c, d = caja(lat, lon, min(radio_m, 2000))
         consulta = consulta.where(Poste.lat.between(a, b), Poste.lon.between(c, d))

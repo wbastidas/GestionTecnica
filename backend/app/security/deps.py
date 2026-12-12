@@ -112,4 +112,5 @@ def requiere(*permisos: str):
                                              "mensaje": "Requiere permiso: " + " o ".join(permisos)})
         return ctx
 
+    _dep.permisos_requeridos = permisos  # type: ignore[attr-defined]  # para la matriz de permisos de las pruebas
     return _dep

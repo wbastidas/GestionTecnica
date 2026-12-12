@@ -14,6 +14,8 @@
 | MinIO | Imagen comunitaria `pgsty/minio` | `MINIO_IMAGE` |
 | Pérdidas máximas NTE INEN 2114/2115 | Tabla de referencia cargada al iniciar; **verificar con la edición vigente** de cada norma | *Administración → Catálogos → Pérdidas máximas* |
 | Conservación de datos personales | 730 días después del cierre del incidente | parámetro `datos.conservacion_contacto_dias` |
+| Contratación pública | Solo control de estado y avance documental, registro manual, sin conexión al Portal del SERCOP; catálogo de procedimientos según LOSNCP reformada (RO 140, 2025) y RGLOSNCP D.E. 193 | `app/services/contratacion_catalogo.py` |
+| WhatsApp | Modo `web` por defecto; `business` y `ambos` disponibles, siempre de solo lectura; las fotos de Business se registran sin descargarse | `GT_WHATSAPP_MODO` |
 | Hurto y siniestro | Los registra quien encuentra el hecho (cuadrilla, bodega) o el jefe; otra persona revisa el movimiento | permisos `trafo.campo`, `trafo.ingreso`, `trafo.aprobar_movimiento` o `trafo.excepcion` |
 
 ## Preguntas abiertas (sección 16 de los requerimientos)
@@ -34,3 +36,7 @@
 - [ ] Valores oficiales de pérdidas máximas de NTE INEN 2114 y 2115 en su edición vigente.
 - [ ] ¿CNEL usa HashiCorp Vault u otro gestor de secretos, y un SIEM (Wazuh) ya operativo al que enviar los registros?
 - [ ] ¿Qué países se bloquean, si se activa el bloqueo, y si habrá un CDN delante del proxy?
+- [ ] Contratación pública: ¿la lista de documentos por etapa coincide con los modelos de pliegos vigentes del SERCOP y con el procedimiento interno de CNEL? El catálogo se basa en la LOSNCP y su reglamento y debe validarlo el área jurídica; los modelos ajustados a las reformas de 2026 pueden haber cambiado documentos o nombres.
+- [ ] Contratación pública: ¿qué unidades usan el módulo, quién tiene el rol CONTRATACION y se necesita la fase contractual (ejecución, recepción y liquidación) más adelante?
+- [ ] WhatsApp Business: número y cuenta de Meta de CNEL, aprobación jurídica del tratamiento, si la cuenta permite leer grupos y si se deben descargar las fotos que envían los ciudadanos (requiere un token de acceso de Meta y salida a `graph.facebook.com`).
+

@@ -119,6 +119,13 @@ async def operacional(request: Request, exc: OperationalError):
     return JSONResponse(status_code=503, content={"detail": {"codigo": "bd", "mensaje": "Base de datos no disponible"}})
 
 
+@app.exception_handler(OverflowError)
+async def desborde(request: Request, exc: OverflowError):
+    # Identificadores o números fuera del rango que admite la base de datos
+    return JSONResponse(status_code=422, content={"detail": {"codigo": "fuera_de_rango",
+                                                             "mensaje": "Valor numérico fuera de rango"}})
+
+
 @app.exception_handler(Exception)
 async def general(request: Request, exc: Exception):
     if isinstance(exc, HTTPException):

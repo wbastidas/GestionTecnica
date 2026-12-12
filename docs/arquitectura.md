@@ -20,13 +20,14 @@ Internet / red CNEL
    └──► conectores: SIG (geodatabase), OT, ADMS, Hunter, comercial  [simulado | real]
 
 whatsapp-reader ──HMAC──► api /api/internal/whatsapp (red interna, nunca expuesto por Nginx)
+Meta (WhatsApp Business) ──firma X-Hub-Signature-256──► nginx ► api /api/whatsapp-business/webhook (opcional)
 ```
 
 **Redes.** Solo Nginx publica puertos. `interna` (Nginx, API, Keycloak, MinIO, antivirus, Prometheus), `datos` (MariaDB, Redis y MinIO, solo para la API, las tareas y Keycloak) y `lector` (lector ↔ API) no tienen salida a Internet. La API, las tareas y Keycloak salen por `publica` hacia los sistemas de CNEL; el lector sale por su propia red `salida-lector`, así que no ve ningún otro servicio.
 
 ## Backend (`backend/`)
 
-- `app/api/`: rutas REST por módulo (`transformadores`, `sig`, `analitica`, `operaciones`, `horas_extras`, `incidentes`, `admin`, `inicio`, `archivos`, `auth`).
+- `app/api/`: rutas REST por módulo (`transformadores`, `sig`, `analitica`, `operaciones`, `horas_extras`, `incidentes`, `contratacion`, `whatsapp_business`, `admin`, `inicio`, `archivos`, `auth`).
 - `app/services/`: reglas de negocio (máquina de estados del transformador, verificación SIG, cálculo térmico, índice de riesgo, intérprete de mensajes, armado de horas extras…).
 - `app/connectors/`: interfaz común con dos implementaciones, `simulado/` (datos ficticios y deterministas) y `reales/` (geodatabase y servicios web). Se elige por conector con `GT_CONECTOR_*`.
 - `app/security/`: sesiones del lado del servidor (BFF), OIDC con PKCE, permisos y ámbito de datos, CSRF.
@@ -79,3 +80,14 @@ React 19 con UI5 Web Components (tema SAP Horizon), en español de Ecuador. Es u
 | Solicitudes de horas extras del día | 23:40 |
 | Vigilancia del lector de WhatsApp (latido y mensajes recibidos en el día) | cada 5 min |
 | Conservación de datos personales de incidentes cerrados | 03:30 diaria |
+| Aviso de etapas de contratación vencidas (una vez al día por etapa) | 07:10 diaria |
+
+## Contratación pública
+
+Control de estado y avance documental de los procesos, desde la necesidad hasta la adjudicación (fases preparatoria y precontractual). El registro es manual: no se conecta al Portal del SERCOP.
+
+- `app/services/contratacion_catalogo.py`: procedimientos vigentes (LOSNCP reformada, RO 140 de 2025, y RGLOSNCP D.E. 193) con sus etapas y documentos habilitantes; los documentos que dependen del objeto o del monto (comisión técnica desde USD 100 000) se eligen al crear el proceso.
+- `app/services/contratacion.py`: reglas (procedimiento según objeto y monto, segregación carga/revisión, cronograma que no cambia después de las preguntas, sin adjudicación con reclamo en curso, cancelación solo antes de las ofertas, desierto y archivo) y alertas (vencimientos, posible subdivisión de ínfimas cuantías por CPC y año, certificación presupuestaria posterior a la resolución de inicio).
+- Tablas `proceso_contratacion`, `proceso_etapa` y `proceso_documento`, con versionado por sistema (migración 0003). Los documentos se guardan en el bucket `documentos`.
+- Rol `CONTRATACION` (gestiona y revisa); dirección, jefes y auditoría solo leen.
+

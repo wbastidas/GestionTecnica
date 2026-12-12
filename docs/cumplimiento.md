@@ -144,6 +144,7 @@ Recorrido punto por punto del documento *Requerimientos del Sistema de Gestión 
 | Reclamos recurrentes alimentan el riesgo | ✅ | factor de reclamos en `riesgo.py` |
 | Estados y tiempo de cada tramo | ✅ | historial de estados de solo agregar |
 | Tablero con mapa, capas, mapa de calor, filtros y contadores | ✅ | *Incidentes → Tablero* |
+| WhatsApp Business (API oficial) como alternativa estable, seleccionable y de solo lectura | 🔌 | `GT_WHATSAPP_MODO`; webhook `/api/whatsapp-business/webhook` con firma de Meta. Falta la cuenta de Meta de CNEL |
 
 ## 11. Modelo de datos
 
@@ -205,6 +206,31 @@ Recorrido punto por punto del documento *Requerimientos del Sistema de Gestión 
 | Navegadores y equipos | 🟡 | Probado con Chromium (escritorio y teléfono emulado); falta probar en Safari, Firefox y equipos reales |
 | Métricas, registros y alertas de cada conector y tarea | ✅ | perfil `monitoreo` |
 | API con OpenAPI y pruebas automáticas de cálculo y permisos | ✅ | `/api/docs`; `backend/tests/` (SQLite y MariaDB) |
+
+## Ampliación: contratación pública (pedido posterior)
+
+Control de los procesos en las fases preparatoria y precontractual hasta la adjudicación, con estado y avance documental. Registro manual, sin conexión al SERCOP.
+
+| Requisito | Estado | Dónde |
+| --- | --- | --- |
+| Todos los procedimientos vigentes en Ecuador: catálogo electrónico, ínfima cuantía, subasta inversa, licitación, concurso público de consultoría, feria inclusiva, precio fijo, régimen especial (9 categorías) y emergencia | ✅ | `app/services/contratacion_catalogo.py`; *Contratación pública → Procedimientos y requisitos* |
+| Etapas y documentos habilitantes de cada procedimiento, según objeto y monto (comisión técnica desde USD 100 000) | ✅ | ídem |
+| Estado del proceso y avance documental por etapa | ✅ | *Contratación pública → Procesos* y ficha del proceso |
+| Validaciones legales básicas: procedimiento según objeto, tope de ínfima cuantía, categoría de régimen especial, procedimientos eliminados | ✅ | `app/services/contratacion.py`, `tests/test_contratacion.py` |
+| Carga de documentos y revisión por otra persona; observaciones y «no aplica» para opcionales | ✅ | ídem |
+| Cronograma por etapa, bloqueado después de las preguntas; avisos de vencimiento | ✅ | ídem; tarea diaria 07:10 |
+| Adjudicación (sin reclamo en curso, todo aprobado, RUC y monto), desierto, cancelación (antes de las ofertas) y archivo | ✅ | ídem |
+| Alertas: posible subdivisión de ínfimas, certificación presupuestaria posterior a la resolución de inicio, monto adjudicado mayor al presupuesto, umbral de USD 500 000 | ✅ | ídem |
+| Validación del catálogo de documentos por el área jurídica de CNEL | ⏳ | `docs/preguntas-abiertas.md` |
+
+## Ampliación: pruebas de fuerza bruta, inversas y de funcionamiento
+
+| Requisito | Estado | Dónde |
+| --- | --- | --- |
+| Fuerza bruta: bloqueo de Keycloak, sesiones, CSRF, enlaces firmados, límites de tasa, firmas del webhook | ✅ | `docs/informe-pruebas.md` |
+| Pruebas inversas automáticas: rutas sin sesión, matriz de permisos por rol, acceso entre zonas, entradas maliciosas | ✅ | `backend/tests/test_inversas.py` (integración continua) |
+| Pruebas de funcionamiento de todos los módulos (automáticas, integral y de pantallas) | ✅ | `backend/tests/`, `infra/pruebas/prueba_integral.py`, `docs/informe-pruebas.md` |
+| Prueba de penetración externa | ⏳ | antes de publicar en Internet |
 
 ## 15 y 16. Fases, supuestos y preguntas abiertas
 

@@ -12,9 +12,11 @@ export default function Tablero() {
   const [sp, setSp] = useSearchParams();
   const { datos: t, error } = useDatos<any>('/contratacion/tablero' + qs({ anio: sp.get('anio') }));
   return (
-    <DynamicPage titleArea={<DynamicPageTitle heading={<Title>Tablero de contratación{t ? ` ${t.anio}` : ''}</Title>}
-      actionsBar={<div className="campo"><Label>Año</Label><Input type="Number" style={{ width: '7rem' }} value={sp.get('anio') ?? ''}
-        onChange={(e: any) => setSp(e.target.value ? { anio: e.target.value } : {})} /></div>} />}>
+    <DynamicPage titleArea={<DynamicPageTitle heading={<Title>Tablero de contratación{t ? ` ${t.anio}` : ''}</Title>} />}>
+      <div className="barra-filtros">
+        <div className="campo"><Label>Año</Label><Input type="Number" style={{ width: '7rem' }} value={sp.get('anio') ?? ''}
+          placeholder={t ? String(t.anio) : ''} onChange={(e: any) => setSp(e.target.value ? { anio: e.target.value } : {})} /></div>
+      </div>
       <MensajeError error={error} />
       {t && <>
         <Seccion titulo="Resumen">
@@ -36,9 +38,9 @@ export default function Tablero() {
           <Seccion titulo="Por procedimiento">
             <Tabla filas={10} datos={Object.entries(t.por_procedimiento).map(([codigo, v]: [string, any]) => ({ codigo, ...v }))}
               alClic={(r) => nav(`/contratacion?estado=TODOS&procedimiento=${r.codigo}&anio=${t.anio}`)} columnas={[
-                { Header: 'Procedimiento', accessor: 'nombre', minWidth: 200 },
-                { Header: 'Procesos', accessor: 'cantidad', hAlign: 'End', width: 100 },
-                { Header: 'Presupuesto referencial', accessor: 'presupuesto', hAlign: 'End', width: 190, Cell: ({ value }) => dolares(value) },
+                { Header: 'Procedimiento', accessor: 'nombre', minWidth: 160 },
+                { Header: 'Procesos', accessor: 'cantidad', hAlign: 'End', width: 90 },
+                { Header: 'Presupuesto', accessor: 'presupuesto', hAlign: 'End', minWidth: 170, Cell: ({ value }) => dolares(value) },
               ]} />
           </Seccion>
         </div>

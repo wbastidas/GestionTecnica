@@ -23,7 +23,7 @@ El primer arranque tarda unos minutos: aplica las migraciones y carga los datos 
 
 ### Iniciar sesión
 
-- **Modo desarrollo** (`GT_AUTH_MODE=dev`, el predeterminado de `.env.example`): la pantalla de ingreso muestra la lista de usuarios de prueba. Por ejemplo `jefe.milagro` (jefe de zona), `operador1` (centro de incidentes), `c01.jefe` (cuadrilla), `bodega1`, `guardia.alfa3`, `th1` (Talento Humano), `admin` y `auditor1`. Este modo no está disponible en producción.
+- **Modo desarrollo** (`GT_AUTH_MODE=dev`, el predeterminado de `.env.example`): la pantalla de ingreso muestra la lista de usuarios de prueba. Por ejemplo `jefe.milagro` (jefe de zona), `operador1` (centro de incidentes), `c01.jefe` (cuadrilla), `bodega1`, `guardia.alfa3`, `th1` (Talento Humano), `compras1` y `compras2` (contratación pública), `admin` y `auditor1`. Este modo no está disponible en producción.
 - **Keycloak con doble factor** (`GT_AUTH_MODE=oidc`): los mismos usuarios existen en Keycloak con la contraseña `GT_KC_CLAVE_DEMO`. En el primer ingreso Keycloak obliga a configurar un código TOTP (Google Authenticator, Microsoft Authenticator, FreeOTP) y después pide el código. La API rechaza cualquier sesión sin segundo factor (claim `amr`).
 
 Para cambiar de modo, edite `.env` y ejecute `docker compose up -d api`.
@@ -57,7 +57,8 @@ MariaDB y MinIO cifran los datos en reposo. Las bases solo son accesibles desde 
 | 3. Riesgo de falla | Matriz 5×5, factores, tendencia; termografías (NETA) |
 | 4. Reporte diario | Formulario móvil sin conexión, con GPS, fotos, lectura del código del poste con la cámara y firma del jefe de guardia; revisión y aprobación; PDF; OT; seguridad industrial |
 | 5. Horas extras | Solicitud armada con OT, reporte diario, GPS Hunter y ADMS; alertas; aprobación jefe/director; exportación a Talento Humano |
-| 6. Centro de incidentes | Formulario de guardias (sin conexión), bandeja única con mapa, tablero, estado del lector de WhatsApp |
+| 6. Centro de incidentes | Formulario de guardias (sin conexión), bandeja única con mapa, tablero, estado del lector de WhatsApp; WhatsApp de solo lectura por el lector de grupos, por WhatsApp Business (webhook oficial) o por ambos (`GT_WHATSAPP_MODO`) |
+| Contratación pública | Procesos con avance documental por etapa (preparatoria y precontractual hasta la adjudicación) para los procedimientos vigentes de la LOSNCP; carga y revisión de documentos por otra persona, cronograma, reclamos, alertas de vencimiento y de posible subdivisión, tablero y guía de procedimientos |
 | Administración | Usuarios, roles y ámbito; parámetros con doble aprobación; catálogos con vigencia (importación Excel); conectores; auditoría con verificación de integridad |
 
 ## Desarrollo local sin Docker
@@ -83,6 +84,8 @@ GT_PRUEBAS_DATABASE_URL='mysql+pymysql://…' pytest      # las mismas pruebas s
 python infra/pruebas/prueba_integral.py https://localhost   # contra el sistema levantado (pasa por Nginx y el WAF)
 ```
 
+Las pruebas incluyen las inversas (`tests/test_inversas.py`: toda ruta sin sesión da 401, cada rol recibe 403 en lo que no le corresponde, sin cruce de zonas y sin errores 500 ante entradas maliciosas). Los resultados de fuerza bruta, inversas y de funcionamiento están en [docs/informe-pruebas.md](docs/informe-pruebas.md).
+
 La integración continua (`.github/workflows/ci.yml`) corre además Ruff, Bandit, pip-audit, npm audit, Semgrep y Trivy.
 
 La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS por el WAF, CSRF, la carga y descarga de fotos por URL firmada, el ciclo de atención de incidentes con segregación de funciones, el reporte diario, la aprobación de horas extras, la doble aprobación de parámetros, la importación de catálogos y la integridad de la auditoría.
@@ -92,7 +95,8 @@ La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS
 - [Arquitectura y datos](docs/arquitectura.md)
 - [Seguridad](docs/seguridad.md)
 - [Conectores (SIG, OT, ADMS, Hunter, comercial)](docs/conectores.md)
-- [Lector de WhatsApp](docs/lector-whatsapp.md)
+- [WhatsApp: lector de grupos y WhatsApp Business](docs/lector-whatsapp.md)
 - [Puesta en producción y operación](docs/operacion.md)
 - [Supuestos y preguntas abiertas](docs/preguntas-abiertas.md)
 - [Matriz de cumplimiento de los requerimientos](docs/cumplimiento.md)
+- [Informe de pruebas: fuerza bruta, inversas y funcionamiento](docs/informe-pruebas.md)

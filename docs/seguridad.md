@@ -10,6 +10,7 @@ Referencia: OWASP ASVS nivel 2 y Ley Orgánica de Protección de Datos Personale
 - Límites de peticiones por IP: 20 por segundo en la API (ráfaga 60) y 5 por segundo en inicio de sesión. Límite de conexiones simultáneas por IP. La API además limita por usuario.
 - Bloqueo de países opcional: rangos CIDR en `infra/nginx/paises-bloqueados.conf` (vacío por defecto) responden 403. Con un CDN o balanceador delante, configure `real_ip` para que Nginx vea la IP real del cliente.
 - El canal interno del lector de WhatsApp (`/api/internal/`) devuelve 404 desde Internet. Las métricas (`/metrics`) responden 404 a toda petición que llegue por el proxy.
+- El webhook de WhatsApp Business (`/api/whatsapp-business/webhook`) es la única ruta que se llama sin sesión desde Internet: solo GET y POST, máximo 1 MB, límite de tasa propio. La API exige la firma `X-Hub-Signature-256` (HMAC-SHA256 con el secreto de la aplicación de Meta) sobre el cuerpo exacto, acepta solo los números configurados y responde 404 si el modo no incluye `business`. Si activa el bloqueo de países, no bloquee los rangos de Meta.
 - MinIO solo se publica para `GET`/`HEAD` de URL firmadas, que vencen en 5 minutos. La carga de archivos siempre pasa por la API.
 
 ## Cabeceras
@@ -52,6 +53,10 @@ Toda acción relevante (inicio de sesión, cambios de estado, aprobaciones, vist
 ## Desarrollo seguro (CI)
 
 `.github/workflows/ci.yml` corre en cada cambio: Ruff, pruebas sobre SQLite y sobre MariaDB 11.4 real, Bandit, pip-audit, `npm audit`, Semgrep (Python, TypeScript, React, Dockerfile y secretos) y Trivy sobre las imágenes de la API y de la web y sobre la configuración. Las dependencias de autenticación se eligieron por esto: `python-jose` se reemplazó por PyJWT porque pip-audit reportaba vulnerabilidades sin corregir.
+
+## Pruebas de seguridad
+
+`backend/tests/test_inversas.py` (en la integración continua) verifica que toda ruta exija sesión salvo una lista revisada, que cada rol reciba 403 en lo que no le corresponde, que no se crucen zonas y que ninguna entrada maliciosa produzca un error 500. Las pruebas de fuerza bruta contra Keycloak, sesiones, CSRF, enlaces firmados, límites de tasa y el webhook, y sus resultados, están en `docs/informe-pruebas.md`.
 
 ## Pendiente antes de publicar en Internet
 
