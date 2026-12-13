@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     conector_comercial: Literal["simulado", "real"] = "simulado"
 
     sig_database_url: str = ""  # oracle+oracledb://... o mssql+pyodbc://...
+    # Oracle 11gR2 requiere el modo thick: carpeta de Oracle Instant Client (19 para 11.2.0.4) en el servidor
+    oracle_cliente_dir: str = ""
+    sig_tiempo_max_s: int = 900  # tiempo máximo de una consulta al SIG
     sig_epsg_origen: int = 32717
     sig_mapeo_archivo: str = ""  # JSON con nombres de vistas y campos
     ot_api_url: str = ""

@@ -13,7 +13,10 @@ import {
   Title,
   Toast,
   Bar,
+  DatePicker,
+  DateTimePicker,
 } from '@ui5/webcomponents-react';
+import type React from 'react';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { ErrorApi } from '../lib/api';
 import { diseno, etiqueta, PRIORIDADES } from '../lib/formato';
@@ -234,4 +237,26 @@ export function Campo({ etiqueta: e, children }: { etiqueta: string; children: R
 
 export function Rejilla({ children, min = 180 }: { children: ReactNode; min?: number }) {
   return <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))`, gap: '0.75rem 1.5rem', width: '100%', flex: '1 1 auto' }}>{children}</div>;
+}
+
+/** Fecha y hora local. Valor interno "AAAA-MM-DDTHH:MM" (el formato que espera la API); se muestra dd/MM/aaaa HH:mm
+ *  y en teléfonos abre el selector táctil en lugar de pedir que se escriba el formato. */
+export function FechaHora({ valor, alCambiar, max, deshabilitado, style }: {
+  valor?: string; alCambiar: (v: string) => void; max?: string; deshabilitado?: boolean; style?: React.CSSProperties;
+}) {
+  return (
+    <DateTimePicker value={valor ?? ''} valueFormat="yyyy-MM-dd'T'HH:mm" displayFormat="dd/MM/yyyy HH:mm" placeholder="dd/mm/aaaa hh:mm"
+      maxDate={max} disabled={deshabilitado} style={{ width: '100%', ...style }}
+      onChange={(e: any) => alCambiar(e.target.value ?? '')} />
+  );
+}
+
+/** Fecha local "AAAA-MM-DD" mostrada como dd/MM/aaaa. */
+export function Fecha({ valor, alCambiar, max, deshabilitado }: {
+  valor?: string; alCambiar: (v: string) => void; max?: string; deshabilitado?: boolean;
+}) {
+  return (
+    <DatePicker value={valor ?? ''} valueFormat="yyyy-MM-dd" displayFormat="dd/MM/yyyy" placeholder="dd/mm/aaaa" maxDate={max}
+      disabled={deshabilitado} style={{ width: '100%' }} onChange={(e: any) => alCambiar(e.target.value ?? '')} />
+  );
 }

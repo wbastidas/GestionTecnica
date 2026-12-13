@@ -5,7 +5,7 @@ import {
 } from '@ui5/webcomponents-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Campo, Curva, DialogoAccion, Estado, MensajeError, Rejilla, Tabla, useAviso, Cargando } from '../../componentes/Comunes';
+import { Campo, Curva, DialogoAccion, Estado, FechaHora, MensajeError, Rejilla, Tabla, useAviso, Cargando } from '../../componentes/Comunes';
 import Asistente, { type Paso } from '../../componentes/Asistente';
 import BotonEscaner from '../../componentes/Escaner';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
@@ -127,7 +127,7 @@ function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; a
     contenido: (
       <div className="formulario">
         <div className="campo"><Label required>Fecha y hora</Label>
-          <Input type="Text" value={f.fecha} onInput={campo('fecha')} placeholder="AAAA-MM-DDTHH:MM" /></div>
+          <FechaHora valor={f.fecha} alCambiar={(v) => setF({ ...f, fecha: v })} /></div>
         {(tipo === 'RESERVA' || tipo === 'INSTALACION') && (
           <div className="campo"><Label required={tipo === 'RESERVA'}>Orden de trabajo</Label>
             <Select onChange={(e: any) => setF({ ...f, ot_id: e.detail.selectedOption.value })}>
@@ -437,8 +437,8 @@ export default function Detalle() {
       <ObjectPage
         titleArea={
           <ObjectPageTitle
-            header={`Transformador ${t.serie}`}
-            subHeader={`${numero(t.potencia_kva)} kVA · ${t.fases === 1 ? 'Monofásico' : 'Trifásico'} · ${etiqueta(t.tipo)}`}
+            header={t.serie}
+            subHeader={`Transformador · ${numero(t.potencia_kva)} kVA · ${t.fases === 1 ? 'Monofásico' : 'Trifásico'} · ${etiqueta(t.tipo)}`}
             breadcrumbs={<Breadcrumbs onItemClick={() => nav('/transformadores')}><BreadcrumbsItem>Transformadores</BreadcrumbsItem><BreadcrumbsItem>{t.serie}</BreadcrumbsItem></Breadcrumbs>}
             actionsBar={
               <Toolbar design="Transparent">

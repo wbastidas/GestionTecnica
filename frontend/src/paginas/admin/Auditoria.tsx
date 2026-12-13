@@ -1,7 +1,7 @@
 // Bitácora de auditoría (solo agregar, encadenada con huellas SHA-256).
 import { Button, Dialog, DynamicPage, DynamicPageTitle, Input, Label, MessageStrip, Title } from '@ui5/webcomponents-react';
 import { useState } from 'react';
-import { MensajeError, Tabla } from '../../componentes/Comunes';
+import { Fecha, MensajeError, Tabla } from '../../componentes/Comunes';
 import { get, qs } from '../../lib/api';
 import { deLocalInput, fechaHora } from '../../lib/formato';
 import { useDatos } from '../../lib/hooks';
@@ -32,8 +32,8 @@ export default function Auditoria() {
         {campo('accion', 'Acción (prefijo)', 'p. ej. TRAFO_, DATO_PERSONAL')}
         {campo('entidad', 'Entidad', 'transformador, incidente…')}
         {campo('entidad_id', 'Id de entidad')}
-        {campo('desde', 'Desde', 'AAAA-MM-DD')}
-        {campo('hasta', 'Hasta', 'AAAA-MM-DD')}
+        <div className="campo"><Label>Desde</Label><Fecha valor={f.desde} alCambiar={(v) => setF({ ...f, desde: v })} /></div>
+        <div className="campo"><Label>Hasta</Label><Fecha valor={f.hasta} alCambiar={(v) => setF({ ...f, hasta: v })} /></div>
         <div className="campo"><Label>&nbsp;</Label><Button design="Emphasized" onClick={() => { setPagina(1); setFiltro(f); }}>Filtrar</Button></div>
       </div>
       <MensajeError error={error ?? err} />

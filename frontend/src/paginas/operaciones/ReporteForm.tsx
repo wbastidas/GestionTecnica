@@ -6,7 +6,7 @@ import {
 } from '@ui5/webcomponents-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { MensajeError, Seccion, useAviso } from '../../componentes/Comunes';
+import { Fecha, FechaHora, MensajeError, Seccion, useAviso } from '../../componentes/Comunes';
 import BotonEscaner from '../../componentes/Escaner';
 import Firma from '../../componentes/Firma';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
@@ -174,9 +174,9 @@ function EditorActividad({ a, i, cambiar, quitar, catalogos, ots }: {
             <Option value="">— Seleccione —</Option>
             {catalogos.actividades.map((x) => <Option key={x.codigo} value={x.codigo} selected={x.codigo === a.actividad_codigo}>{x.descripcion}</Option>)}
           </Select></div>
-        <div className="campo"><Label required>Hora de inicio</Label><Input value={a.hora_inicio} onInput={set('hora_inicio')} placeholder="AAAA-MM-DDTHH:MM" /></div>
+        <div className="campo"><Label required>Hora de inicio</Label><FechaHora valor={a.hora_inicio} alCambiar={(v) => cambiar({ ...a, hora_inicio: v })} /></div>
         <div className="campo"><Label>Hora de fin</Label>
-          <div style={{ display: 'flex', gap: 4 }}><Input value={a.hora_fin} onInput={set('hora_fin')} placeholder="AAAA-MM-DDTHH:MM" style={{ flex: 1 }} />
+          <div style={{ display: 'flex', gap: 4 }}><FechaHora valor={a.hora_fin} alCambiar={(v) => cambiar({ ...a, hora_fin: v })} style={{ flex: 1 }} />
             <Button icon="present" tooltip="Ahora" onClick={() => cambiar({ ...a, hora_fin: aLocalInput() })} /></div></div>
         <div className="campo"><Label required={!!evento}>Poste (código SIG)</Label>
           <div style={{ display: 'flex', gap: 4 }}><Input value={a.poste_codigo} onInput={set('poste_codigo')} onChange={(e: any) => completarPoste(e.target.value)} style={{ flex: 1 }} />
@@ -391,9 +391,9 @@ export default function ReporteForm() {
       <MensajeError error={error && (error as ErrorApi).codigo !== 'validacion_reporte' ? error : null} />
       <Seccion titulo="Datos generales">
         <div className="formulario">
-          <div className="campo"><Label required>Fecha</Label><Input type="Text" value={f.fecha} onInput={(e: any) => setF({ ...f, fecha: e.target.value })} placeholder="AAAA-MM-DD" /></div>
-          <div className="campo"><Label>Hora de inicio de la jornada</Label><Input value={f.hora_inicio} onInput={(e: any) => setF({ ...f, hora_inicio: e.target.value })} /></div>
-          <div className="campo"><Label>Hora de fin de la jornada</Label><Input value={f.hora_fin} onInput={(e: any) => setF({ ...f, hora_fin: e.target.value })} /></div>
+          <div className="campo"><Label required>Fecha</Label><Fecha valor={f.fecha} max={hoyLocal()} alCambiar={(v) => setF({ ...f, fecha: v })} /></div>
+          <div className="campo"><Label>Hora de inicio de la jornada</Label><FechaHora valor={f.hora_inicio} alCambiar={(v) => setF({ ...f, hora_inicio: v })} /></div>
+          <div className="campo"><Label>Hora de fin de la jornada</Label><FechaHora valor={f.hora_fin} alCambiar={(v) => setF({ ...f, hora_fin: v })} /></div>
           {persona('jefe_guardia_id', 'Jefe de guardia', true)}
           {persona('liniero1_id', 'Liniero 1 / conductor')}
           {persona('liniero2_id', 'Liniero 2')}

@@ -29,7 +29,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-sig = ["oracledb>=2.3", "pyodbc>=5.1"]
+# Oracle 11gR2: modo thick con Instant Client 19 (python-oracledb 26+ exige cliente 19+; ver docs/sig-oracle.md)
+sig = ["oracledb>=2.5", "pyodbc>=5.1"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "bandit>=1.7", "pip-audit>=2.7"]
 
 [tool.pytest.ini_options]
