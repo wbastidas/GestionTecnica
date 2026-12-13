@@ -10,7 +10,9 @@ _dir = tempfile.mkdtemp(prefix="gt-pruebas-")
 os.environ["GT_DATABASE_URL"] = os.environ.get("GT_PRUEBAS_DATABASE_URL", f"sqlite:///{_dir}/gestion.db")
 os.environ.update({"GT_ENTORNO": "pruebas", "GT_AUTH_MODE": "dev", "GT_STORAGE_BACKEND": "local",
                    "GT_STORAGE_LOCAL_DIR": f"{_dir}/archivos", "GT_COOKIE_SECURE": "true", "GT_USAR_REDIS": "false",
-                   "GT_WHATSAPP_HMAC_SECRET": "secreto-de-pruebas-whatsapp-0123456789"})
+                   "GT_WHATSAPP_HMAC_SECRET": "secreto-de-pruebas-whatsapp-0123456789",
+                   # Todas las pruebas salen de la misma IP: los límites por IP se prueban aparte (test_windows.py)
+                   "GT_LIMITE_IP_GENERAL": "10000000", "GT_LIMITE_IP_AUTH": "10000000"})
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

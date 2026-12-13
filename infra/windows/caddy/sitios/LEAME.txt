@@ -1,0 +1,1 @@
+Fragmentos opcionales del Caddyfile: cada archivo *.caddy de esta carpeta se incluye dentro del sitio HTTPS.

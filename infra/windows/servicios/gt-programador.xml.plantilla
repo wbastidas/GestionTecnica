@@ -1,0 +1,23 @@
+<!-- Programador de tareas (reemplaza Celery + Redis en Windows). Una sola instancia por servidor. -->
+<service>
+  <id>gt-programador</id>
+  <name>Gestion Tecnica - Programador de tareas</name>
+  <description>Tareas programadas de Gestion Tecnica (verificacion SIG, sincronizaciones, calculos, alertas).</description>
+  <executable>@DIR@\python\Scripts\python.exe</executable>
+  <arguments>-m app.tasks.programador</arguments>
+  <workingdirectory>@DIR@\app</workingdirectory>
+  <env name="GT_ARCHIVO_ENV" value="@DIR@\config\gestion.env"/>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <env name="GT_DIR_SECRETOS" value="@DIR@\config\secretos"/>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>120 sec</stoptimeout>
+  <logpath>@DIR@\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>20480</sizeThreshold>
+    <keepFiles>10</keepFiles>
+  </log>
+</service>

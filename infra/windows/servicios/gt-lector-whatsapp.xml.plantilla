@@ -1,0 +1,24 @@
+<!-- Lector de grupos de WhatsApp Web (opcional, solo lectura). Solo si GT_WHATSAPP_MODO es web o ambos. -->
+<service>
+  <id>gt-lector-whatsapp</id>
+  <name>Gestion Tecnica - Lector de WhatsApp</name>
+  <description>Lee los grupos de reclamos de WhatsApp Web y entrega los mensajes a la API (canal interno firmado).</description>
+  <executable>@DIR@\lector\python\Scripts\python.exe</executable>
+  <arguments>lector.py</arguments>
+  <workingdirectory>@DIR@\lector</workingdirectory>
+  <env name="LECTOR_API_URL" value="http://127.0.0.1:8001/api/internal/whatsapp"/>
+  <env name="LECTOR_DATOS" value="@DIR@\datos\lector"/>
+  <env name="PLAYWRIGHT_BROWSERS_PATH" value="@DIR@\lector\navegadores"/>
+  <env name="PYTHONUTF8" value="1"/>
+  <!-- LECTOR_MODO, LECTOR_GRUPOS y GT_WHATSAPP_HMAC_SECRET: instalar.ps1 los copia desde gestion.env -->
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <logpath>@DIR@\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

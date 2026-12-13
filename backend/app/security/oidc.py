@@ -1,5 +1,10 @@
-"""Inicio de sesión con Keycloak (OIDC, flujo de código con PKCE).
-Keycloak federa con el Directorio Activo y exige doble factor (TOTP o WebAuthn)."""
+"""Inicio de sesión OIDC (flujo de código con PKCE) contra Keycloak o cualquier proveedor estándar.
+
+- GT_OIDC_PROVEEDOR=keycloak (por defecto): rutas fijas de Keycloak bajo el emisor (/protocol/openid-connect/...).
+- GT_OIDC_PROVEEDOR=descubrimiento: las rutas salen de {emisor}/.well-known/openid-configuration. Sirve para
+  AD FS de Windows Server 2016+ (emisor https://adfs.ejemplo/adfs), Entra ID u otros.
+El doble factor se verifica en la declaración "amr" del token con los valores de GT_OIDC_MFA_VALORES
+(Keycloak: otp, webauthn...; AD FS: http://schemas.microsoft.com/claims/multipleauthn)."""
 from __future__ import annotations
 
 import base64
@@ -27,8 +32,35 @@ def _base_interna() -> str:
     return (s.oidc_issuer_interno or s.oidc_issuer).rstrip("/")
 
 
-def _endpoint(nombre: str) -> str:
-    return f"{_base_interna()}/protocol/openid-connect/{nombre}"
+_descubierto: dict[str, Any] = {"t": 0, "doc": None}
+_NOMBRES = {"auth": "authorization_endpoint", "token": "token_endpoint", "certs": "jwks_uri",
+            "logout": "end_session_endpoint"}
+
+
+def _documento() -> dict[str, Any]:
+    if _descubierto["doc"] is None or time.time() - _descubierto["t"] > 3600:
+        r = httpx.get(f"{_base_interna()}/.well-known/openid-configuration", timeout=10)
+        r.raise_for_status()
+        _descubierto.update(doc=r.json(), t=time.time())
+    return _descubierto["doc"]
+
+
+def _endpoint(nombre: str, publico: bool = False) -> str:
+    s = get_settings()
+    if s.oidc_proveedor == "descubrimiento":
+        url = _documento().get(_NOMBRES[nombre])
+        if not url:
+            raise ValueError(f"El proveedor OIDC no publica {_NOMBRES[nombre]}")
+        return url
+    base = s.oidc_issuer.rstrip("/") if publico else _base_interna()
+    return f"{base}/protocol/openid-connect/{nombre}"
+
+
+def mfa_valido(amr: list[str] | str | None) -> bool:
+    valores = {v.strip() for v in get_settings().oidc_mfa_valores.split(",") if v.strip()}
+    if isinstance(amr, str):
+        amr = [amr]
+    return any(m in valores for m in (amr or []))
 
 
 def pkce() -> tuple[str, str]:
@@ -48,7 +80,7 @@ def url_autorizacion(state: str, nonce: str, reto: str, reautenticar: bool = Fal
         # Tras enrolar el segundo factor, Keycloak no lo cuenta en "amr": se pide un ingreso completo con OTP
         params["prompt"] = "login"
     # El navegador usa la URL pública del emisor
-    return f"{s.oidc_issuer.rstrip('/')}/protocol/openid-connect/auth?{urlencode(params)}"
+    return f"{_endpoint('auth', publico=True)}?{urlencode(params)}"
 
 
 def _claves() -> dict:
@@ -95,8 +127,7 @@ def intercambiar_codigo(code: str, verificador: str, nonce: str) -> dict[str, An
     if claims.get("nonce") != nonce:
         raise ValueError("nonce inválido")
     if s.oidc_exigir_mfa:
-        amr = claims.get("amr") or []
-        if not any(m in amr for m in ("otp", "mfa", "hwk", "webauthn", "swk")):
+        if not mfa_valido(claims.get("amr")):
             raise PermissionError("Se requiere doble factor de autenticación")
     return {"claims": claims, "refresh_token": tokens.get("refresh_token"), "id_token": tokens["id_token"]}
 
@@ -122,4 +153,4 @@ def url_cierre(id_token: str | None) -> str:
     params = {"post_logout_redirect_uri": s.url_publica, "client_id": s.oidc_client_id}
     if id_token:
         params["id_token_hint"] = id_token
-    return f"{s.oidc_issuer.rstrip('/')}/protocol/openid-connect/logout?{urlencode(params)}"
+    return f"{_endpoint('logout', publico=True)}?{urlencode(params)}"

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.util import fila, paginar
 from app.core import archivos
 from app.core.utilidades import ErrorNegocio, no_encontrado
-from app.db import es_mariadb, get_db
+from app.db import es_mariadb, es_sqlite, get_db
 from app.models import (
     OT,
     AlarmaSig,
@@ -228,12 +228,23 @@ def linea_tiempo(transformador_id: int, ctx: Contexto = Depends(requiere("trafo.
 @router.get("/{transformador_id}/a-fecha", summary="Ficha tal como estaba en una fecha (versionado por sistema)")
 def a_fecha(transformador_id: int, fecha: datetime, ctx: Contexto = Depends(requiere("trafo.ver")),
             db: Session = Depends(get_db)):
-    srv.obtener(db, ctx, transformador_id)
+    actual = srv.obtener(db, ctx, transformador_id)
+    # Las marcas de versión se guardan en UTC (MariaDB en la zona del servidor, UTC en el contenedor)
+    f = fecha.astimezone(UTC).replace(tzinfo=None) if fecha.tzinfo else fecha
+    if es_sqlite(db):
+        from app.core import esquema_sqlite
+
+        creado = getattr(actual, "creado_en", None)
+        if creado and creado.replace(tzinfo=None) > f:
+            raise no_encontrado("Versión del transformador en esa fecha")
+        previa = esquema_sqlite.version_a_fecha(db.connection(), "transformador", transformador_id, f)
+        if previa is not None:
+            return previa
+        r = db.execute(text("SELECT * FROM transformador WHERE id = :id"), {"id": transformador_id}).mappings().first()
+        return {k: (float(v) if isinstance(v, Decimal) else v) for k, v in r.items()}
     if not es_mariadb(db):
         raise HTTPException(501, detail={"codigo": "no_soportado",
-                                         "mensaje": "La consulta histórica requiere MariaDB con versionado"})
-    # MariaDB guarda las marcas de versión en la zona del servidor (UTC en el contenedor)
-    f = fecha.astimezone(UTC).replace(tzinfo=None) if fecha.tzinfo else fecha
+                                         "mensaje": "La consulta histórica requiere MariaDB o SQLite con historial"})
     r = db.execute(text("SELECT * FROM transformador FOR SYSTEM_TIME AS OF TIMESTAMP :f WHERE id = :id"),
                    {"f": f, "id": transformador_id}).mappings().first()
     if r is None:

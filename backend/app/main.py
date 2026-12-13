@@ -28,6 +28,7 @@ from app.api import (
 )
 from app.config import get_settings
 from app.core import metricas
+from app.security.limites import LimitesIP
 
 log = logging.getLogger("gestion")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -42,6 +43,10 @@ async def ciclo_de_vida(_app: FastAPI):
         from app.core.archivos import backend
 
         backend()
+    # Hilos para las rutas síncronas (def): tope de peticiones simultáneas por proceso
+    import anyio.to_thread
+
+    anyio.to_thread.current_default_thread_limiter().total_tokens = ajustes.hilos_por_proceso
     yield
 
 
@@ -54,7 +59,9 @@ app = FastAPI(
     openapi_url=None if ajustes.es_produccion else "/api/openapi.json",
 )
 
-# La API vive detrás de Nginx: estas cabeceras se repiten aquí por defensa en profundidad.
+app.add_middleware(LimitesIP)
+
+# La API vive detrás del proxy inverso (Caddy o Nginx): estas cabeceras se repiten aquí por defensa en profundidad.
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob: https://{minio} {teselas}; connect-src 'self' https://{minio} {teselas}; "
        "font-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; "
@@ -116,6 +123,10 @@ async def operacional(request: Request, exc: OperationalError):
     if "append-only" in texto or "solo agregar" in texto:
         return JSONResponse(status_code=409, content={"detail": {
             "codigo": "solo_agregar", "mensaje": "Los registros de historia no se pueden modificar ni borrar"}})
+    if "database is locked" in texto or "Lock wait timeout" in texto or "Deadlock" in texto:
+        # Muchos escritores a la vez (SQLite: uno solo escribe; MariaDB: bloqueo de filas): reintento seguro
+        return JSONResponse(status_code=503, headers={"Retry-After": "2"}, content={"detail": {
+            "codigo": "ocupado", "mensaje": "El sistema está ocupado; intente de nuevo en unos segundos"}})
     return JSONResponse(status_code=503, content={"detail": {"codigo": "bd", "mensaje": "Base de datos no disponible"}})
 
 

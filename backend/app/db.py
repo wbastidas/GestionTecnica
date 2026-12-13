@@ -64,18 +64,43 @@ def get_engine():
     global _engine, _SessionLocal
     if _engine is None:
         url = get_settings().database_url
+        cfg = get_settings()
         kwargs: dict = {"pool_pre_ping": True, "future": True}
         if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
+            # timeout = espera ante un bloqueo de escritura (busy_timeout) antes de fallar con "database is locked"
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": cfg.sqlite_espera_s}
+            kwargs.update(pool_size=cfg.bd_pool, max_overflow=cfg.bd_pool_extra)
         else:
-            kwargs.update(pool_size=10, max_overflow=20, pool_recycle=1800)
+            kwargs.update(pool_size=cfg.bd_pool, max_overflow=cfg.bd_pool_extra, pool_recycle=1800)
         _engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
             @event.listens_for(_engine, "connect")
-            def _fk_on(dbapi_conn, _):  # pragma: no cover - solo sqlite
-                dbapi_conn.execute("PRAGMA foreign_keys=ON")
+            def _sqlite_pragmas(dbapi_conn, _):  # pragma: no cover - solo sqlite
+                preparar_sqlite(dbapi_conn, cfg.sqlite_espera_s)
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, autoflush=False)
     return _engine
+
+
+def preparar_sqlite(dbapi_conn, espera_s: float) -> None:
+    """Ajustes por conexión de SQLite para varios procesos y usuarios concurrentes.
+
+    - WAL: los lectores no bloquean al escritor ni al revés (un solo escritor a la vez).
+    - busy_timeout: un escritor espera su turno en lugar de fallar de inmediato.
+    - synchronous=NORMAL: seguro con WAL; ante un corte de energía se pierde como mucho la última transacción.
+    - foreign_keys: SQLite no valida claves foráneas si no se pide.
+    El controlador sqlite3 de Python solo abre transacción (BEGIN) antes de la primera escritura, así que las
+    lecturas no retienen instantáneas y no hay errores SQLITE_BUSY_SNAPSHOT al pasar de leer a escribir."""
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")
+    cur.execute(f"PRAGMA busy_timeout={int(espera_s * 1000)}")
+    cur.execute("PRAGMA synchronous=NORMAL")
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.execute("PRAGMA temp_store=MEMORY")
+    cur.close()
+
+
+def es_sqlite(db: Session) -> bool:
+    return db.get_bind().dialect.name == "sqlite"
 
 
 def configurar_engine(url: str):

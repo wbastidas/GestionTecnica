@@ -78,6 +78,70 @@ class _AlmacenRedis:
         return int(p.execute()[0])
 
 
+class _AlmacenArchivo:
+    """Clave/valor en un archivo SQLite propio (no la base principal), compartido por todos los procesos de la API
+    del mismo servidor. Pensado para Windows Server sin Redis.
+
+    - WAL + synchronous=OFF: escrituras cortas sin esperar al disco; si el servidor se apaga de golpe se pierden,
+      como mucho, las sesiones de los últimos segundos (los usuarios vuelven a iniciar sesión). Nada más vive aquí.
+    - Una conexión por hilo (sqlite3 no comparte conexiones entre hilos) en modo autocommit: cada operación es
+      atómica, incluido incr (UPSERT ... RETURNING, SQLite 3.35+; Python 3.12 en Windows trae 3.45).
+    - Los vencidos se borran en lote de vez en cuando, sin tarea aparte."""
+
+    def __init__(self, ruta: str):
+        from pathlib import Path
+
+        Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+        self.ruta = ruta
+        self._local = threading.local()
+        with self._con() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp REAL NOT NULL)")
+            c.execute("CREATE INDEX IF NOT EXISTS ix_kv_exp ON kv (exp)")
+        self._ops = 0
+
+    def _con(self):
+        import sqlite3
+
+        c = getattr(self._local, "c", None)
+        if c is None:
+            c = sqlite3.connect(self.ruta, timeout=10, isolation_level=None, check_same_thread=True)
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA synchronous=OFF")
+            c.execute("PRAGMA busy_timeout=10000")
+            self._local.c = c
+        return c
+
+    def _limpiar(self):
+        self._ops += 1
+        if self._ops % 500 == 0:
+            self._con().execute("DELETE FROM kv WHERE exp < ?", (time.time(),))
+
+    def set(self, k: str, v: str, ttl: int):
+        self._con().execute("INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) "
+                            "ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp",
+                            (k, v, time.time() + ttl))
+        self._limpiar()
+
+    def get(self, k: str) -> str | None:
+        r = self._con().execute("SELECT v, exp FROM kv WHERE k = ?", (k,)).fetchone()
+        if not r or r[1] < time.time():
+            return None
+        return r[0]
+
+    def delete(self, k: str):
+        self._con().execute("DELETE FROM kv WHERE k = ?", (k,))
+
+    def incr(self, k: str, ttl: int) -> int:
+        ahora = time.time()
+        r = self._con().execute(
+            "INSERT INTO kv (k, v, exp) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET "
+            "v = CASE WHEN kv.exp < ? THEN '1' ELSE CAST(CAST(kv.v AS INTEGER) + 1 AS TEXT) END, "
+            "exp = CASE WHEN kv.exp < ? THEN excluded.exp ELSE kv.exp END RETURNING v",
+            (k, ahora + ttl, ahora, ahora)).fetchone()
+        self._limpiar()
+        return int(r[0])
+
+
 _almacen = None
 
 
@@ -85,8 +149,23 @@ def almacen():
     global _almacen
     if _almacen is None:
         s = get_settings()
-        _almacen = _AlmacenRedis(s.redis_url) if s.usar_redis else _AlmacenMemoria()
+        tipo = s.almacen_sesiones_efectivo
+        if tipo == "redis":
+            _almacen = _AlmacenRedis(s.redis_url)
+        elif tipo == "archivo":
+            _almacen = _AlmacenArchivo(s.sesiones_archivo)
+        else:
+            _almacen = _AlmacenMemoria()
     return _almacen
+
+
+# Una sesión usada sigue viva sin reescribirse en cada petición: solo se guarda si pasó este tiempo desde la última
+# escritura (o si rota). Reduce las escrituras del almacén de una por petición a una por minuto por usuario.
+TOCAR_CADA_S = 60
+# Al rotar, el identificador anterior apunta al nuevo durante unos segundos (no es una sesión aparte: cerrar sesión
+# borra la sesión real y el alias deja de servir).
+ALIAS = "alias:"
+GRACIA_ROTACION_S = 30
 
 
 def _ttl() -> int:
@@ -105,6 +184,9 @@ def obtener(sid: str | None) -> Sesion | None:
     if not sid or len(sid) > 100:
         return None
     raw = almacen().get("ses:" + sid)
+    if raw and raw.startswith(ALIAS):
+        # Identificador recién rotado: peticiones paralelas que salieron con el anterior siguen valiendo unos segundos
+        raw = almacen().get("ses:" + raw[len(ALIAS):])
     if not raw:
         return None
     s = Sesion(**json.loads(raw))
@@ -120,11 +202,15 @@ def tocar(s: Sesion) -> Sesion:
     """Actualiza último uso y rota el identificador si corresponde. Devuelve la sesión vigente."""
     cfg = get_settings()
     ahora = time.time()
+    rotar = ahora - s.rotada > cfg.sesion_rotacion_min * 60
+    if not rotar and ahora - s.ultimo_uso < TOCAR_CADA_S:
+        return s
     s.ultimo_uso = ahora
-    if ahora - s.rotada > cfg.sesion_rotacion_min * 60:
-        eliminar(s.sid)
+    if rotar:
+        anterior = s.sid
         s.sid = secrets.token_urlsafe(32)
         s.rotada = ahora
+        almacen().set("ses:" + anterior, ALIAS + s.sid, GRACIA_ROTACION_S)
     almacen().set("ses:" + s.sid, json.dumps(asdict(s)), _ttl())
     return s
 

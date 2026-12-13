@@ -91,24 +91,68 @@ def recodificar_imagen(datos: bytes, tipo: str) -> tuple[bytes, str, tuple]:
 
 
 def escanear_antivirus(datos: bytes) -> None:
+    """Examina el archivo antes de guardarlo. Motor según GT_ANTIVIRUS: clamav, defender o ninguno."""
+    motor = get_settings().antivirus_efectivo
+    if motor == "clamav":
+        _escanear_clamav(datos)
+    elif motor == "defender":
+        _escanear_defender(datos)
+
+
+def _escanear_clamav(datos: bytes) -> None:
     s = get_settings()
-    if not s.clamav_host:
-        return
-    with socket.create_connection((s.clamav_host, s.clamav_port), timeout=30) as sock:
-        sock.sendall(b"zINSTREAM\0")
-        for i in range(0, len(datos), 8192):
-            trozo = datos[i:i + 8192]
-            sock.sendall(struct.pack("!L", len(trozo)) + trozo)
-        sock.sendall(struct.pack("!L", 0))
-        respuesta = sock.recv(4096).decode(errors="replace")
+    try:
+        with socket.create_connection((s.clamav_host, s.clamav_port), timeout=30) as sock:
+            sock.sendall(b"zINSTREAM\0")
+            for i in range(0, len(datos), 8192):
+                trozo = datos[i:i + 8192]
+                sock.sendall(struct.pack("!L", len(trozo)) + trozo)
+            sock.sendall(struct.pack("!L", 0))
+            respuesta = sock.recv(4096).decode(errors="replace")
+    except OSError as e:
+        log.error("ClamAV no responde: %s", e)
+        raise ErrorNegocio("No se pudo verificar el archivo con el antivirus", "antivirus") from e
     if "FOUND" in respuesta:
         raise ErrorNegocio("El archivo contiene malware y fue rechazado", "malware")
     if "OK" not in respuesta:
         raise ErrorNegocio("No se pudo verificar el archivo con el antivirus", "antivirus")
 
 
+def _escanear_defender(datos: bytes) -> None:
+    """Microsoft Defender (incluido en Windows Server 2016+): MpCmdRun -Scan -ScanType 3 -File.
+
+    Códigos de salida: 0 sin amenazas, 2 amenaza encontrada; otro = error. Si la protección en tiempo real
+    elimina el archivo al escribirlo, también se trata como malware. El archivo temporal se borra siempre."""
+    import subprocess  # nosec B404 - se ejecuta un binario fijo de la configuración, sin shell
+
+    s = get_settings()
+    carpeta = Path(s.antivirus_temporal)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"{uuid.uuid4().hex}.bin"
+    try:
+        try:
+            ruta.write_bytes(datos)
+        except OSError as e:  # el antivirus en tiempo real bloqueó la escritura
+            raise ErrorNegocio("El archivo contiene malware y fue rechazado", "malware") from e
+        try:
+            r = subprocess.run(  # nosec B603 - argumentos en lista, ruta generada por el sistema
+                [s.defender_exe, "-Scan", "-ScanType", "3", "-File", str(ruta.resolve()), "-DisableRemediation"],
+                capture_output=True, timeout=180, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log.error("Microsoft Defender no respondió: %s", e)
+            raise ErrorNegocio("No se pudo verificar el archivo con el antivirus", "antivirus") from e
+        if r.returncode == 2 or not ruta.exists():
+            raise ErrorNegocio("El archivo contiene malware y fue rechazado", "malware")
+        if r.returncode != 0:
+            log.error("Microsoft Defender código %s: %s", r.returncode, r.stdout[-500:])
+            raise ErrorNegocio("No se pudo verificar el archivo con el antivirus", "antivirus")
+    finally:
+        ruta.unlink(missing_ok=True)
+
+
 class _Local:
-    """Almacenamiento local para desarrollo y pruebas."""
+    """Almacenamiento en disco local: desarrollo, pruebas y Windows Server (volumen cifrado con BitLocker,
+    con respaldo diario; ver docs/windows-server.md). Los archivos solo se entregan con enlace firmado."""
 
     def __init__(self, base: str):
         self.base = Path(base)
@@ -116,7 +160,12 @@ class _Local:
     def poner(self, bucket: str, clave: str, datos: bytes, tipo: str) -> None:
         p = self.base / bucket
         p.mkdir(parents=True, exist_ok=True)
-        (p / clave).write_bytes(datos)
+        destino = p / clave
+        if destino.resolve().parent != p.resolve():
+            raise ErrorNegocio("Nombre de archivo no permitido", "archivo_invalido")
+        temporal = destino.with_suffix(destino.suffix + ".parcial")
+        temporal.write_bytes(datos)
+        os.replace(temporal, destino)  # atómico también en Windows: nunca queda un archivo a medias
 
     def leer(self, bucket: str, clave: str) -> bytes:
         return (self.base / bucket / clave).read_bytes()

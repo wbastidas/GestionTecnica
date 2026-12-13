@@ -69,8 +69,10 @@ def borrar_cookies(response: Response) -> None:
 
 
 def ip_cliente(request: Request) -> str | None:
-    # Nginx fija X-Real-IP; no se confía en X-Forwarded-For arbitrario
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else None)
+    # El proxy inverso fija X-Real-IP; solo se acepta si la conexión viene de un proxy de confianza
+    from app.security.limites import ip_real
+
+    return ip_real(request.client.host if request.client else None, request.headers.get("x-real-ip"))
 
 
 def contexto(request: Request, response: Response, db: Session = Depends(get_db)) -> Contexto:

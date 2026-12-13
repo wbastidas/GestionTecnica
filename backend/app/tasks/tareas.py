@@ -1,4 +1,10 @@
-"""Tareas en segundo plano. Cada una abre su propia sesión y registra su resultado."""
+"""Tareas en segundo plano. Cada una abre su propia sesión y registra su resultado.
+
+Son funciones Python comunes, sin dependencia del ejecutor: las corre el programador nativo
+(app/tasks/programador.py, servicio de Windows) o Celery beat (app/tasks/celery_app.py, contenedores Linux).
+El horario de cada una está en app/tasks/calendario.py. Para agregar una tarea: escriba la función aquí y
+agréguela al calendario; ambos ejecutores la toman de allí. Toda tarea debe ser idempotente (se puede
+repetir sin duplicar efectos) porque tras un corte el programador la vuelve a correr."""
 from __future__ import annotations
 
 import logging
@@ -12,7 +18,6 @@ from app.core.utilidades import a_local, notificar, usuarios_con_rol
 from app.db import SessionLocal, ahora
 from app.models import EstadoLectorWhatsapp, Incidente, MensajeCrudo, Secuencia, Usuario
 from app.services import cargabilidad, contratacion, horas_extras, ingesta, riesgo, sig_sync
-from app.tasks.celery_app import celery
 
 log = logging.getLogger("tareas")
 
@@ -21,7 +26,6 @@ def _sistema(db):
     return db.scalar(select(Usuario).where(Usuario.username == "sistema"))
 
 
-@celery.task
 def sig_verificacion() -> dict:
     with SessionLocal() as db:
         ej = sig_sync.ejecutar(db, "PROGRAMADA", _sistema(db))
@@ -29,7 +33,6 @@ def sig_verificacion() -> dict:
         return {"id": ej.id, "estado": ej.estado, "alarmas": ej.alarmas_creadas}
 
 
-@celery.task
 def escalar_alarmas() -> int:
     with SessionLocal() as db:
         n = sig_sync.escalar_vencidas(db)
@@ -37,7 +40,6 @@ def escalar_alarmas() -> int:
         return n
 
 
-@celery.task
 def sincronizar_ot() -> int:
     with SessionLocal() as db:
         n = ingesta.sincronizar_ot(db, ahora() - timedelta(days=2), ahora() + timedelta(hours=12))
@@ -45,7 +47,6 @@ def sincronizar_ot() -> int:
         return n
 
 
-@celery.task
 def sincronizar_adms() -> int:
     with SessionLocal() as db:
         n = ingesta.sincronizar_adms(db, ahora() - timedelta(hours=6), ahora())
@@ -57,7 +58,6 @@ def _mes_anterior(hoy: date) -> str:
     return (hoy.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
 
-@celery.task
 def calculo_mensual(periodo: str | None = None) -> dict:
     periodo = periodo or _mes_anterior(a_local(ahora()).date())
     with SessionLocal() as db:
@@ -71,7 +71,6 @@ def calculo_mensual(periodo: str | None = None) -> dict:
         return {"datos": datos, "cargabilidad": c.get("bandas"), "riesgo": r.get("bandas")}
 
 
-@celery.task
 def horas_extras_del_dia(dia: str | None = None) -> int:
     d = date.fromisoformat(dia) if dia else a_local(ahora()).date()
     with SessionLocal() as db:
@@ -80,7 +79,6 @@ def horas_extras_del_dia(dia: str | None = None) -> int:
         return n
 
 
-@celery.task
 def vigilar_lector() -> str:
     """Si el lector deja de reportar, se alerta (una vez por caída)."""
     with SessionLocal() as db:
@@ -133,7 +131,6 @@ def _sin_mensajes(db) -> bool:
     return True
 
 
-@celery.task
 def conservar_datos_personales() -> int:
     """Anonimiza el contacto del reclamante de los incidentes cerrados hace más del plazo de conservación."""
     with SessionLocal() as db:
@@ -153,7 +150,6 @@ def conservar_datos_personales() -> int:
         return n
 
 
-@celery.task
 def contratacion_vencimientos() -> int:
     """Avisa a los responsables de procesos de contratación con la etapa actual vencida."""
     with SessionLocal() as db:

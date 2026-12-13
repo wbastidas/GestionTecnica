@@ -1,4 +1,7 @@
-"""Funciones propias de MariaDB 11.4: versionado de sistema, tablas de solo agregar y columnas espaciales."""
+"""Funciones propias de MariaDB 11.4: versionado de sistema, tablas de solo agregar y columnas espaciales.
+
+`aplicar` es el punto único que llaman las migraciones y las pruebas: en SQLite delega en app/core/esquema_sqlite.py,
+en otros motores no hace nada (ver docs/base-de-datos.md para portar estas garantías a PostgreSQL o SQL Server)."""
 from __future__ import annotations
 
 from sqlalchemy import text
@@ -23,6 +26,11 @@ def _versionada(conn: Connection, tabla: str) -> bool:
 
 
 def aplicar(conn: Connection) -> None:
+    if conn.dialect.name == "sqlite":
+        from app.core import esquema_sqlite
+
+        esquema_sqlite.aplicar(conn)
+        return
     if conn.dialect.name not in ("mysql", "mariadb"):
         return
     # 1. Columna espacial (antes del versionado: luego ALTER queda restringido) para consultas por cercanía (ST_Distance_Sphere, MBRContains)

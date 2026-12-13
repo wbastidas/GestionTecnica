@@ -169,7 +169,7 @@ def test_entradas_maliciosas_en_listados(app, como, sin_limite):
     assert fallos == [], "\n".join(fallos)
 
 
-def test_cuerpos_maliciosos(como):
+def test_cuerpos_maliciosos(como, sin_limite):
     c = como("compras1")
     for cuerpo in ({"objeto": "<img src=x onerror=alert(1)> " * 3, "tipo_objeto": "BIEN", "procedimiento": "SUBASTA",
                     "presupuesto_referencial": 50000, "unidad_requirente": "' OR 1=1 --"},

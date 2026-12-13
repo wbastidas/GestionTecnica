@@ -1,0 +1,181 @@
+# Proxy inverso de Gestión Técnica para Windows Server: TLS, WAF (Coraza + OWASP CRS), límites de peticiones,
+# cabeceras de seguridad, archivos de la PWA y reparto de carga entre las instancias de la API.
+#
+# Equivale a infra/nginx/default.conf.template (instalación en contenedores). Si cambia uno, revise el otro.
+# Binario: caddy.exe compilado con xcaddy y los módulos coraza-caddy/v2 y caddy-ratelimit
+# (ver infra/windows/compilar-caddy.ps1). Variables: las define el servicio (infra/windows/servicios/gt-proxy.xml)
+# a partir de C:\GestionTecnica\config\proxy.env.
+#
+#   GT_DOMINIO            nombre del servidor, p. ej. gestion.cnel.local
+#   GT_TLS_CERT/GT_TLS_KEY certificado PEM emitido por la CA de CNEL (o "internal" en GT_TLS_MODO para pruebas)
+#   GT_DIR                carpeta de instalación (barras /), p. ej. C:/GestionTecnica
+#   GT_API_UPSTREAMS      instancias de la API, p. ej. "127.0.0.1:8001 127.0.0.1:8002 127.0.0.1:8003 127.0.0.1:8004"
+#   GT_TESELAS_ORIGEN     origen del servidor de teselas del mapa (CSP), p. ej. https://tile.openstreetmap.org
+#   GT_LIMITE_API_MIN     peticiones por minuto por IP a /api (por defecto 1200)
+#   GT_LIMITE_AUTH_MIN    intentos por minuto por IP a inicio de sesión (por defecto 60)
+{
+	order coraza_waf first
+	order rate_limit before basicauth
+	admin localhost:2019
+	# Sin telemetría ni actualizaciones automáticas: el servidor puede no tener salida a Internet
+	auto_https disable_redirects
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			write 180s
+			idle 2m
+		}
+		max_header_size 32KB
+		protocols h1 h2
+	}
+	log {
+		output file {$GT_DIR}/logs/proxy-acceso.log {
+			roll_size 50MiB
+			roll_keep 20
+		}
+		format json
+	}
+}
+
+(cabeceras_seguridad) {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
+		Cross-Origin-Opener-Policy same-origin
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {$GT_TESELAS_ORIGEN}; connect-src 'self' {$GT_TESELAS_ORIGEN}; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+	}
+}
+
+(api) {
+	reverse_proxy {$GT_API_UPSTREAMS} {
+		lb_policy least_conn
+		lb_try_duration 5s
+		health_uri /api/salud
+		health_interval 15s
+		health_timeout 5s
+		fail_duration 30s
+		header_up X-Real-IP {remote_host}
+		header_up X-Request-Id {http.request.uuid}
+		transport http {
+			keepalive 90s
+			keepalive_idle_conns 64
+			response_header_timeout 120s
+		}
+	}
+}
+
+http://{$GT_DOMINIO} {
+	respond /healthz "OK" 200
+	redir https://{host}{uri} permanent
+}
+
+https://{$GT_DOMINIO} {
+	tls {$GT_TLS_CERT} {$GT_TLS_KEY} {
+		protocols tls1.2 tls1.3
+	}
+	import cabeceras_seguridad
+	encode zstd gzip
+
+	# WAF: OWASP CRS incluido en el binario (@owasp_crs) + exclusiones propias, auditoría en archivo
+	coraza_waf {
+		load_owasp_crs
+		directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			Include {$GT_DIR}/proxy/exclusiones-crs.conf
+			Include @owasp_crs/*.conf
+			SecRuleEngine On
+			SecRequestBodyAccess On
+			SecRequestBodyLimit 20971520
+			SecRequestBodyNoFilesLimit 1048576
+			SecResponseBodyAccess Off
+			SecAuditEngine RelevantOnly
+			SecAuditLogFormat JSON
+			SecAuditLogType Serial
+			SecAuditLog {$GT_DIR}/logs/waf-auditoria.log
+		`
+	}
+
+	# Límites por IP (la API repite límites propios por usuario y por IP)
+	rate_limit {
+		zone gt_auth {
+			match {
+				path /api/auth/* /auth/*
+			}
+			key {remote_host}
+			events {$GT_LIMITE_AUTH_MIN:60}
+			window 1m
+		}
+		zone gt_webhook {
+			match {
+				path /api/whatsapp-business/webhook
+			}
+			key {remote_host}
+			events 600
+			window 1m
+		}
+		zone gt_api {
+			match {
+				path /api/*
+			}
+			key {remote_host}
+			events {$GT_LIMITE_API_MIN:1200}
+			window 1m
+		}
+	}
+
+	request_body {
+		max_size 20MB
+	}
+
+	handle /healthz {
+		respond "OK" 200
+	}
+
+	# Nunca desde fuera: canal interno del lector de WhatsApp y métricas
+	@interno path /api/internal/* /metrics /metrics/*
+	handle @interno {
+		respond 404
+	}
+
+	@webhook path /api/whatsapp-business/webhook
+	handle @webhook {
+		@metodo_no not method GET POST
+		respond @metodo_no 405
+		request_body {
+			max_size 1MB
+		}
+		import api
+	}
+
+	handle /api/* {
+		import api
+	}
+
+	# Keycloak u otro proveedor publicado en el mismo nombre (opcional): archivos sitios/*.caddy
+	import {$GT_DIR}/proxy/sitios/*.caddy
+
+	# PWA: recursos con huella con caché larga; el resto se revalida
+	handle {
+		root * {$GT_DIR}/web
+		@huella path /assets/*
+		header @huella Cache-Control "public, max-age=31536000, immutable"
+		@revalidar path / /index.html /sw.js /registerSW.js /manifest.webmanifest /workbox-*
+		header @revalidar Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_errors 403 {
+		respond `{"detail":{"codigo":"waf","mensaje":"Petición bloqueada por seguridad"}}` 403
+	}
+	handle_errors 429 {
+		header Retry-After 60
+		respond `{"detail":{"codigo":"limite","mensaje":"Demasiadas peticiones, espere un momento"}}` 429
+	}
+}

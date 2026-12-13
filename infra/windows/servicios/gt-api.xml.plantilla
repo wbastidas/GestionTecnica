@@ -1,0 +1,27 @@
+<!-- Servicio de Windows (WinSW 2.12) para UNA instancia de la API. instalar.ps1 crea gt-api-1, gt-api-2, ...
+     reemplazando @DIR@, @N@ y @PUERTO@. Cada instancia escucha solo en 127.0.0.1: el único acceso es Caddy. -->
+<service>
+  <id>gt-api-@N@</id>
+  <name>Gestion Tecnica - API @N@</name>
+  <description>API de Gestion Tecnica (instancia @N@, puerto @PUERTO@). Detras del proxy gt-proxy.</description>
+  <executable>@DIR@\python\Scripts\python.exe</executable>
+  <arguments>-m uvicorn app.main:app --host 127.0.0.1 --port @PUERTO@ --no-access-log --no-server-header --timeout-keep-alive 75 --limit-concurrency 400 --backlog 2048</arguments>
+  <workingdirectory>@DIR@\app</workingdirectory>
+  <env name="GT_ARCHIVO_ENV" value="@DIR@\config\gestion.env"/>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <env name="GT_DIR_SECRETOS" value="@DIR@\config\secretos"/>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <stopparentprocessfirst>true</stopparentprocessfirst>
+  <logpath>@DIR@\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>20480</sizeThreshold>
+    <keepFiles>10</keepFiles>
+  </log>
+</service>
