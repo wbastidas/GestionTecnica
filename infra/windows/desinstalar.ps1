@@ -12,4 +12,5 @@ foreach ($s in Get-Service -Name "gt-*" -ErrorAction SilentlyContinue) {
 }
 Get-NetFirewallRule -DisplayName "Gestion Tecnica*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 Unregister-ScheduledTask -TaskName "GestionTecnica-Respaldo" -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName "GestionTecnica-RespaldoHorario" -Confirm:$false -ErrorAction SilentlyContinue
 Write-Host "Servicios quitados. Los datos siguen en $Dir\datos y los respaldos en $Dir\respaldos."

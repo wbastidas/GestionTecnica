@@ -4,6 +4,22 @@ Plataforma web para la gestión de activos y operaciones de distribución: traza
 
 > **Datos de demostración:** todos los nombres, cédulas, teléfonos, direcciones, códigos y series que carga el modo demo son **ficticios**, generados al azar. No corresponden a personas, clientes ni equipos reales.
 
+## Instalación en Windows Server (piloto)
+
+Instalación nativa, sin Docker:
+
+- 4 instancias de la API detrás de Caddy, con WAF OWASP CRS y TLS;
+- base SQLite con respaldo cada hora;
+- Microsoft Defender para los archivos subidos;
+- identidad por AD FS u otro proveedor OIDC con doble factor;
+- lectura del SIG en ArcGIS sobre Oracle 11gR2.
+
+```powershell
+.\infra\windows\instalar.ps1 -Paquete D:\gestion-tecnica-1.2.0 -Dominio gestion.cnel.local -Certificado servidor.crt -Clave servidor.key
+```
+
+Guía completa: [docs/windows-server.md](docs/windows-server.md). Para pasar después a MariaDB, PostgreSQL o SQL Server: [docs/base-de-datos.md](docs/base-de-datos.md).
+
 ## Arranque rápido (docker compose)
 
 Requisitos: Docker 24 o superior con Compose v2, y 6 GB de RAM libres.
@@ -88,10 +104,17 @@ Las pruebas incluyen las inversas (`tests/test_inversas.py`: toda ruta sin sesi�
 
 La integración continua (`.github/workflows/ci.yml`) corre además Ruff, Bandit, pip-audit, npm audit, Semgrep y Trivy.
 
+Contra una instalación de prueba (nunca producción): `infra/pruebas/carga.py` (usuarios concurrentes) y `infra/pruebas/ataques.py` (fuerza bruta, inundación, WAF, conexiones lentas). Con 400 usuarios simultáneos sobre SQLite y 4 vCPU no hubo errores hasta 163 peticiones/s.
+
 La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS por el WAF, CSRF, la carga y descarga de fotos por URL firmada, el ciclo de atención de incidentes con segregación de funciones, el reporte diario, la aprobación de horas extras, la doble aprobación de parámetros, la importación de catálogos y la integridad de la auditoría.
 
 ## Documentación
 
+- [Guía para quien mantenga y mejore el sistema](docs/guia-desarrollo.md) (empiece aquí si va a programar)
+- [Decisiones de arquitectura (ADR)](docs/decisiones/README.md)
+- [Instalación nativa en Windows Server](docs/windows-server.md)
+- [Base de datos: SQLite en el piloto, capacidad medida y paso a un servidor](docs/base-de-datos.md)
+- [SIG: ArcGIS sobre Oracle 11gR2](docs/sig-oracle.md)
 - [Arquitectura y datos](docs/arquitectura.md)
 - [Seguridad](docs/seguridad.md)
 - [Conectores (SIG, OT, ADMS, Hunter, comercial)](docs/conectores.md)
@@ -99,4 +122,4 @@ La prueba integral comprueba TLS y cabeceras, el bloqueo de inyección SQL y XSS
 - [Puesta en producción y operación](docs/operacion.md)
 - [Supuestos y preguntas abiertas](docs/preguntas-abiertas.md)
 - [Matriz de cumplimiento de los requerimientos](docs/cumplimiento.md)
-- [Informe de pruebas: fuerza bruta, inversas y funcionamiento](docs/informe-pruebas.md)
+- [Informe de pruebas: fuerza bruta, inversas, funcionamiento, carga y ataques masivos](docs/informe-pruebas.md)

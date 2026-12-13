@@ -156,3 +156,23 @@ def contratacion_vencimientos() -> int:
         n = contratacion.avisar_vencidas(db)
         db.commit()
         return n
+
+
+def mantener_base() -> str:
+    """Mantenimiento nocturno liviano de la base de datos.
+
+    SQLite no recalcula solo las estadísticas que usa para elegir índices; con tablas que crecen (incidentes,
+    mensajes, auditoría) el planificador puede preferir un índice peor. PRAGMA optimize las actualiza solo donde
+    hace falta y tarda segundos. MariaDB y PostgreSQL mantienen sus estadísticas por su cuenta."""
+    from sqlalchemy import text
+
+    from app.db import get_engine
+
+    motor = get_engine()
+    if motor.dialect.name != "sqlite":
+        return "sin cambios"
+    with motor.connect() as c:
+        c.exec_driver_sql("PRAGMA optimize=0x10002")
+        c.execute(text("PRAGMA wal_checkpoint(PASSIVE)"))
+    log.info("Mantenimiento de SQLite: estadísticas actualizadas")
+    return "optimizado"

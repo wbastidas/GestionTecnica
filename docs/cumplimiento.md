@@ -198,10 +198,10 @@ Recorrido punto por punto del documento *Requerimientos del Sistema de Gestión 
 | Requisito | Estado | Dónde |
 | --- | --- | --- |
 | Disponibilidad 99,5 % y operación 24/7 | 🟡 | Chequeos de salud, reinicio automático y alertas; depende de la infraestructura del centro de datos |
-| Listas y fichas en menos de 2 s (p95) | 🟡 | Métrica y alerta `ApiLenta`; falta la prueba de carga con el volumen real |
-| 200 usuarios simultáneos | ⏳ | Prueba de carga cuando se conozca el dimensionamiento |
+| Listas y fichas en menos de 2 s (p95) | ✅ | Con 400 usuarios y 163 peticiones/s, p95 < 250 ms (4 vCPU, SQLite); métrica y alerta `ApiLenta` (ver `docs/informe-pruebas.md`) |
+| 200 usuarios simultáneos | ✅ | Probado con 400 usuarios simultáneos, 0 errores hasta 163 peticiones/s; repetir en el servidor definitivo |
 | Mensaje de WhatsApp en la bandeja en menos de 5 minutos | ✅ | lectura cada 2 minutos (`LECTOR_INTERVALO_SEG`) |
-| RPO de 1 hora y RTO de 4 horas | ✅ | binlogs cifrados cada hora y procedimiento de recuperación en `docs/operacion.md` |
+| RPO de 1 hora y RTO de 4 horas | ✅ | MariaDB: binlogs cifrados cada hora (`docs/operacion.md`). Windows con SQLite: respaldo verificado de la base cada hora y restauración en minutos (`docs/windows-server.md` §7 y §9). |
 | Conservación: historia de activos sin vencimiento | ✅ | eventos de solo agregar y versionado |
 | Navegadores y equipos | 🟡 | Probado con Chromium (escritorio y teléfono emulado); falta probar en Safari, Firefox y equipos reales |
 | Métricas, registros y alertas de cada conector y tarea | ✅ | perfil `monitoreo` |
@@ -231,6 +231,19 @@ Control de los procesos en las fases preparatoria y precontractual hasta la adju
 | Pruebas inversas automáticas: rutas sin sesión, matriz de permisos por rol, acceso entre zonas, entradas maliciosas | ✅ | `backend/tests/test_inversas.py` (integración continua) |
 | Pruebas de funcionamiento de todos los módulos (automáticas, integral y de pantallas) | ✅ | `backend/tests/`, `infra/pruebas/prueba_integral.py`, `docs/informe-pruebas.md` |
 | Prueba de penetración externa | ⏳ | antes de publicar en Internet |
+
+## Ampliación: Windows Server, SQLite, SIG en Oracle 11gR2, concurrencia y mantenibilidad
+
+| Requisito | Estado | Dónde |
+| --- | --- | --- |
+| Instalación en Windows Server, sin Docker, con servicios, actualización sin corte y respaldos | ✅ | `infra/windows/`, `docs/windows-server.md` |
+| Base SQLite al inicio, con cambio posterior a otro motor sin pérdida | ✅ | `docs/base-de-datos.md`, `app.herramientas.migrar_bd` (probado SQLite → MariaDB) |
+| Lectura del SIG en ArcGIS sobre Oracle 11gR2 (ST_GEOMETRY) | ✅ | `docs/sig-oracle.md`; prueba contra Oracle 11.2 real (9/9) |
+| Valores reales del SIG: vistas, campos, usuario de lectura y extproc | ⏳ | Área SIG de CNEL (`config\sig-mapeo.json`) |
+| Muchos usuarios concurrentes | ✅ | 400 usuarios simultáneos sin errores hasta 163 peticiones/s; capacidad y límite de SQLite documentados |
+| Protección ante ataques masivos (fuerza bruta, inundación, inyecciones, conexiones lentas) | ✅ | Caddy + Coraza CRS + límites por IP y por usuario; `infra/pruebas/ataques.py` (19/19) |
+| Interfaz para todo tipo de dispositivo | ✅ | 170 pantallas probadas en 5 tamaños (teléfono, tablet, portátil y escritorio) sin desbordes; selectores de fecha táctiles |
+| Documentación para mejoras futuras | ✅ | `docs/guia-desarrollo.md`, `docs/decisiones/` (ADR), comentarios en el código sobre cada decisión no obvia |
 
 ## 15 y 16. Fases, supuestos y preguntas abiertas
 

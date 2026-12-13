@@ -3,7 +3,7 @@ import { Button, DynamicPage, DynamicPageTitle, Input, Label, List, ListItemStan
 import { useState } from 'react';
 import { MensajeError, Prioridad, Seccion, useAviso } from '../../componentes/Comunes';
 import Fotos, { type FotoTomada } from '../../componentes/Fotos';
-import { ErrorApi, post } from '../../lib/api';
+import { ErrorApi, esTransitorio, post } from '../../lib/api';
 import { encolar } from '../../lib/bandeja';
 import { fechaHora, uuid } from '../../lib/formato';
 import { obtenerGps, useDatos, useEnLinea } from '../../lib/hooks';
@@ -38,7 +38,7 @@ export default function Nuevo() {
       await encolar({ id: uuid(), tipo: 'INCIDENTE', descripcion: `Incidente ${f.tipo} — ${f.direccion || f.descripcion.slice(0, 40)}`,
         ruta: '/incidentes/formulario', cuerpo,
         fotos: pendientesFoto.map((x) => ({ clave: x.archivo_clave!, campo: 'fotos', tipo: x.tipo, lat: x.lat, lon: x.lon, precision: x.precision })) });
-      aviso('Sin conexión: el reporte quedó en la bandeja de salida y se enviará solo');
+      aviso('Sin conexión o servidor ocupado: el reporte quedó en la bandeja de salida y se enviará solo');
       setF({ ...VACIO }); setFotos([]); setGps(null);
     };
     setOcupado(true);
@@ -50,7 +50,7 @@ export default function Nuevo() {
       setF({ ...VACIO }); setFotos([]); setGps(null);
       void mios.recargar();
     } catch (e) {
-      if ((e as ErrorApi).codigo === 'sin_conexion') await guardarLocal();
+      if (esTransitorio(e)) await guardarLocal();
       else setError(e as Error);
     } finally {
       setOcupado(false);

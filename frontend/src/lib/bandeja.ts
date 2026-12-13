@@ -1,7 +1,7 @@
 // Bandeja de salida sin conexión: los formularios de campo se guardan en IndexedDB con un client_uuid
 // y se envían cuando vuelve la señal. El servidor es idempotente por client_uuid, así que reintentar es seguro.
 import { openDB, type IDBPDatabase } from 'idb';
-import { api, ErrorApi } from './api';
+import { api, esTransitorio, type ErrorApi } from './api';
 
 export interface Pendiente {
   id: string; // client_uuid
@@ -123,7 +123,7 @@ export async function sincronizar(): Promise<number> {
         n++;
       } catch (e) {
         const err = e as ErrorApi;
-        if (err.codigo === 'sin_conexion') break;
+        if (esTransitorio(err)) break; // sin señal o servidor ocupado: se reintenta en el próximo ciclo
         await db.put('pendientes', { ...p, intentos: p.intentos + 1, error: err.message });
         avisar();
       }

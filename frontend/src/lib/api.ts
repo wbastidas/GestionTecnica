@@ -17,6 +17,14 @@ function csrf(): string {
   return c ? decodeURIComponent(c.split('=')[1]) : '';
 }
 
+/** Fallo pasajero: sin señal, servidor ocupado (503 «ocupado», base de datos en uso), límite de peticiones (429)
+ * o proxy sin respuesta (502/504). Los formularios de campo lo tratan igual que «sin conexión»: guardan en la
+ * bandeja de salida y reintentan solos. Es seguro porque el servidor es idempotente (client_uuid o huella). */
+export function esTransitorio(e: unknown): boolean {
+  if (!(e instanceof ErrorApi)) return false;
+  return ['sin_conexion', 'ocupado', 'limite'].includes(e.codigo) || [429, 502, 503, 504].includes(e.status);
+}
+
 export interface Opciones {
   metodo?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   cuerpo?: unknown;

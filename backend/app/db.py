@@ -99,6 +99,29 @@ def preparar_sqlite(dbapi_conn, espera_s: float) -> None:
     cur.close()
 
 
+@event.listens_for(Session, "do_orm_execute")
+def _bloqueo_para_actualizar_sqlite(estado) -> None:
+    """SELECT ... FOR UPDATE en SQLite: toma el bloqueo de escritura antes de leer.
+
+    MariaDB y PostgreSQL bloquean la fila leída con FOR UPDATE hasta el commit; así se serializan la cadena de
+    auditoría, las secuencias (códigos INC-AAAA-NNNNNN) y los cambios de estado. SQLite no conoce FOR UPDATE
+    (SQLAlchemy lo omite) y su controlador no abre transacción antes de una lectura: dos peticiones simultáneas
+    leían el mismo «último valor» (se observó una bifurcación de la cadena de auditoría con 400 inicios de sesión
+    concurrentes). Aquí, si la consulta pide FOR UPDATE y la conexión no tiene transacción abierta, se abre con
+    BEGIN IMMEDIATE: la transacción espera su turno de escritor (busy_timeout) y desde ese momento todo lo que lee
+    está al día y nadie más escribe hasta el commit. Si ya hay transacción, el controlador la abrió antes de una
+    escritura y el bloqueo ya está tomado."""
+    if not (estado.is_select and getattr(estado.statement, "_for_update_arg", None) is not None):
+        return
+    conexion = estado.session.connection()
+    if conexion.dialect.name != "sqlite":
+        return
+    if not conexion.connection.driver_connection.in_transaction:
+        # Por SQLAlchemy (no por el controlador directo) para que una espera agotada llegue como
+        # sqlalchemy.exc.OperationalError y el manejador de app/main.py responda 503 «ocupado», no 500.
+        conexion.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def es_sqlite(db: Session) -> bool:
     return db.get_bind().dialect.name == "sqlite"
 

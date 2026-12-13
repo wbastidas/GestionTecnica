@@ -126,9 +126,8 @@ def intercambiar_codigo(code: str, verificador: str, nonce: str) -> dict[str, An
     _verificar_at_hash(claims, tokens.get("access_token"))
     if claims.get("nonce") != nonce:
         raise ValueError("nonce inválido")
-    if s.oidc_exigir_mfa:
-        if not mfa_valido(claims.get("amr")):
-            raise PermissionError("Se requiere doble factor de autenticación")
+    if s.oidc_exigir_mfa and not mfa_valido(claims.get("amr")):
+        raise PermissionError("Se requiere doble factor de autenticación")
     return {"claims": claims, "refresh_token": tokens.get("refresh_token"), "id_token": tokens["id_token"]}
 
 

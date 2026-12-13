@@ -85,6 +85,40 @@ def test_sqlite_escrituras_concurrentes_no_fallan(bd):
     assert errores == []
 
 
+def test_for_update_serializa_auditoria_y_secuencias(bd):
+    """Regresión: con 400 inicios de sesión simultáneos la cadena de auditoría se bifurcaba en SQLite porque
+    SELECT ... FOR UPDATE no bloqueaba nada. Muchos hilos auditan y piden números de secuencia a la vez: la
+    cadena debe seguir íntegra y los números no deben repetirse (app/db.py, _bloqueo_para_actualizar_sqlite)."""
+    from app.core import auditoria
+    from app.core.utilidades import siguiente
+
+    clave = f"prueba-concurrencia-{time.time_ns()}"
+    numeros: list[int] = []
+    errores: list[str] = []
+    salida = threading.Barrier(24)
+
+    def trabajar(n: int):
+        try:
+            salida.wait()
+            for _ in range(5):
+                with SessionLocal() as s:
+                    auditoria.registrar(s, "PRUEBA_CONCURRENCIA", detalle={"hilo": n})
+                    numeros.append(siguiente(s, clave))
+                    s.commit()
+        except Exception as e:  # noqa: BLE001
+            errores.append(repr(e))
+
+    hilos = [threading.Thread(target=trabajar, args=(i,)) for i in range(24)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert errores == []
+    assert sorted(numeros) == list(range(1, 121))
+    with SessionLocal() as s:
+        assert auditoria.verificar_cadena(s)["integra"]
+
+
 @pytest.mark.skipif(not ES_SQLITE, reason="copia desde el piloto SQLite")
 def test_migrar_bd_copia_y_verifica(bd, tmp_path):
     from app.config import get_settings
@@ -104,3 +138,51 @@ def test_migrar_bd_copia_y_verifica(bd, tmp_path):
             migrar_bd.migrar(url_origen, f"sqlite:///{tmp_path}/destino.db")
     finally:
         configurar_engine(url_origen)
+
+
+@pytest.mark.skipif(not ES_SQLITE, reason="plan de consulta de SQLite")
+def test_consultas_frecuentes_usan_indices(bd):
+    """Regresión de la prueba de carga: «Mis reportes» y la agrupación de repetidos no deben recorrer tablas."""
+    from app.tasks import tareas
+
+    assert tareas.mantener_base() == "optimizado"
+    with get_engine().connect() as c:
+        def plan(sql: str) -> str:
+            return " | ".join(r[-1] for r in c.exec_driver_sql("EXPLAIN QUERY PLAN " + sql))
+
+        assert "ix_mensaje_crudo_usuario" in plan(
+            "SELECT * FROM mensaje_crudo WHERE usuario_id = 5 ORDER BY id DESC LIMIT 50")
+        assert "ix_incidente_cliente" in plan(
+            "SELECT * FROM incidente WHERE estado IN ('NUEVO','ASIGNADO') AND ultimo_reporte_en >= '2026-01-01' "
+            "AND cliente_id = 5 LIMIT 1")
+        assert "ix_incidente_alimentador_estado" in plan(
+            "SELECT count(*) FROM incidente WHERE alimentador_id = 3 AND estado IN ('NUEVO','ASIGNADO') "
+            "AND ultimo_reporte_en >= '2026-01-01'")
+
+
+@pytest.mark.skipif(not ES_SQLITE, reason="bloqueo de escritura de SQLite")
+def test_for_update_con_escritor_ocupado_da_error_de_sqlalchemy(bd):
+    """Si otro proceso retiene la escritura más que la espera configurada, FOR UPDATE falla con
+    sqlalchemy.exc.OperationalError (que app/main.py convierte en 503 «ocupado»), no con el error crudo del
+    controlador, que terminaba en 500 (visto en la prueba de carga extrema)."""
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from app.config import get_settings
+    from app.core import auditoria
+
+    bloqueo = sqlite3.connect(get_settings().database_url.split("///", 1)[1], timeout=1)
+    bloqueo.execute("BEGIN IMMEDIATE")
+    try:
+        with SessionLocal() as s:
+            crudo = s.connection().connection.driver_connection
+            crudo.execute("PRAGMA busy_timeout=100")
+            try:
+                with pytest.raises(OperationalError, match="locked"):
+                    auditoria.registrar(s, "PRUEBA_OCUPADO")
+            finally:
+                crudo.execute(f"PRAGMA busy_timeout={int(get_settings().sqlite_espera_s * 1000)}")
+    finally:
+        bloqueo.rollback()
+        bloqueo.close()

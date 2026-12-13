@@ -26,7 +26,7 @@ def ok(cond: bool, msg: str) -> None:
 
 
 def sesion(usuario: str) -> httpx.Client:
-    c = httpx.Client(base_url=BASE, verify=False, timeout=60, trust_env=False)
+    c = httpx.Client(base_url=BASE, verify=False, timeout=60, trust_env=False)  # nosec B501 - prueba local, certificado autofirmado
     r = c.post("/api/auth/dev-login", json={"username": usuario})
     r.raise_for_status()
     c.headers["X-CSRF-Token"] = c.cookies.get("gt_csrf", "")
@@ -45,7 +45,7 @@ def jpeg() -> bytes:
 
 
 def main() -> int:
-    anon = httpx.Client(base_url=BASE, verify=False, timeout=30, trust_env=False)
+    anon = httpx.Client(base_url=BASE, verify=False, timeout=30, trust_env=False)  # nosec B501
     # ---- Transporte, cabeceras y WAF ----
     r = anon.get("/")
     ok(r.status_code == 200 and "Content-Security-Policy" in r.headers and "Strict-Transport-Security" in r.headers,
@@ -56,7 +56,7 @@ def main() -> int:
     ok(anon.get("/", params={"q": "<script>alert(1)</script>"}).status_code == 403, "WAF bloquea XSS")
 
     admin, admin2 = sesion("admin"), sesion("admin2")
-    sin_csrf = httpx.Client(base_url=BASE, verify=False, trust_env=False, cookies=admin.cookies)
+    sin_csrf = httpx.Client(base_url=BASE, verify=False, trust_env=False, cookies=admin.cookies)  # nosec B501
     ok(sin_csrf.post("/api/notificaciones/leidas").status_code == 403, "Escritura sin token CSRF rechazada")
 
     # ---- Fotos: carga (con GPS) y descarga por URL firmada de MinIO ----
@@ -66,9 +66,9 @@ def main() -> int:
     ok(r.status_code == 200, f"Carga de foto ({r.status_code})")
     if r.status_code == 200:
         meta = cuad.get(f"/api/archivos/{r.json()['id']}").json()
-        img = httpx.get(meta["url"], verify=False, trust_env=False)
+        img = httpx.get(meta["url"], verify=False, trust_env=False)  # nosec B501
         ok(img.status_code == 200 and img.content[:2] == b"\xff\xd8", "Descarga de la foto por URL firmada (MinIO)")
-        ok(httpx.get(meta["url"] + "x", verify=False, trust_env=False).status_code in (400, 403),
+        ok(httpx.get(meta["url"] + "x", verify=False, trust_env=False).status_code in (400, 403),  # nosec B501
            "URL firmada alterada es rechazada")
 
     # ---- Formulario de guardias y ciclo de atención ----

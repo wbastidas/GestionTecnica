@@ -33,8 +33,8 @@ os.environ.update({
 os.environ.setdefault("GT_ARCHIVO_ENV", f"{DIR}/no-hay.env")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
-import oracledb  # noqa: E402
-from sqlalchemy import func, select, text  # noqa: E402
+import oracledb
+from sqlalchemy import func, select, text
 
 resultados: list[tuple[str, bool, str]] = []
 
@@ -57,7 +57,6 @@ def extproc(valor: int) -> None:
 def main() -> int:
     from alembic import command
     from alembic.config import Config
-
     from app.connectors.reales import sig_geodatabase
     from app.db import SessionLocal
     from app.models import Poste, SigTransformador, SyncDiferencia, Transformador

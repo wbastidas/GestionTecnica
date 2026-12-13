@@ -10,7 +10,7 @@ import { Fecha, FechaHora, MensajeError, Seccion, useAviso } from '../../compone
 import BotonEscaner from '../../componentes/Escaner';
 import Firma from '../../componentes/Firma';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
-import { api, get, post, put, ErrorApi } from '../../lib/api';
+import { api, esTransitorio, get, post, put, ErrorApi } from '../../lib/api';
 import { borrarBorrador, encolar, guardarBorrador, guardarFoto, leerBorrador } from '../../lib/bandeja';
 import { aLocalInput, deLocalInput, hoyLocal, uuid } from '../../lib/formato';
 import { obtenerGps, useDatos, useEnLinea } from '../../lib/hooks';
@@ -324,7 +324,7 @@ export default function ReporteForm() {
           fd.append('archivo', firma, 'firma.png');
           fd.append('bucket', 'documentos');
           firmaId = await api<{ id: number }>('/archivos', { formulario: fd }).then((x) => x.id).catch((e: ErrorApi) => {
-            if (e.codigo !== 'sin_conexion') throw e;
+            if (!esTransitorio(e)) throw e;
             return undefined;
           });
         }
@@ -347,7 +347,7 @@ export default function ReporteForm() {
       nav(`/reportes/${r.id}`);
     } catch (e) {
       const err = e as ErrorApi;
-      if (err.codigo === 'sin_conexion' && !id) {
+      if (esTransitorio(err) && !id) {
         await encolar({
           id: f.client_uuid, tipo: 'REPORTE', descripcion: `Reporte diario ${f.fecha} (${f.actividades.length} actividades)`,
           ruta: '/reportes', cuerpo: { ...cuerpo, __enviar: enviar },

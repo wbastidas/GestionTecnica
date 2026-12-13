@@ -25,6 +25,8 @@ class MensajeCrudo(Base):
     huella: Mapped[str] = mapped_column(String(64), unique=True)  # evita duplicar la lectura
     recibido_en: Mapped[datetime] = mapped_column(UTCDateTime, default=ahora)
     usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    # «Mis reportes» del guardia: filtra por usuario y ordena por id (sin este índice recorre toda la tabla)
+    __table_args__ = (Index("ix_mensaje_crudo_usuario", "usuario_id", "id"),)
 
 
 class MensajeProcesamiento(Base):
@@ -80,7 +82,14 @@ class Incidente(Base):
     resuelto_en: Mapped[datetime | None] = mapped_column(UTCDateTime)
     cerrado_en: Mapped[datetime | None] = mapped_column(UTCDateTime)
     ultimo_reporte_en: Mapped[datetime] = mapped_column(UTCDateTime, default=ahora)
-    __table_args__ = (Index("ix_incidente_latlon", "lat", "lon"),)
+    __table_args__ = (
+        Index("ix_incidente_latlon", "lat", "lon"),
+        # Agrupación de reportes repetidos y detección de falla mayor (app/services/incidentes.py): buscan entre
+        # los abiertos con reporte reciente por cliente, por alimentador o por cercanía.
+        Index("ix_incidente_cliente", "cliente_id", "ultimo_reporte_en"),
+        Index("ix_incidente_estado_ultimo", "estado", "ultimo_reporte_en"),
+        Index("ix_incidente_alimentador_estado", "alimentador_id", "estado", "ultimo_reporte_en"),
+    )
 
 
 class IncidenteReporte(Base):

@@ -105,6 +105,30 @@ def test_almacen_archivo_incr_concurrente_sin_perder_cuentas(tmp_path):
     assert a.incr("rl", 60) == 801
 
 
+def test_almacen_archivo_varios_procesos_sin_database_is_locked(tmp_path):
+    """Regresión (prueba de carga con 4 procesos): escrituras simultáneas desde procesos distintos no fallan."""
+    import multiprocessing as mp
+
+    ruta = str(tmp_path / "s.db")
+    from app.security.sesiones import _AlmacenArchivo
+
+    _AlmacenArchivo(ruta)
+    ctx = mp.get_context("spawn")  # como Windows
+    with ctx.Pool(6) as pool:
+        resultados = pool.starmap(_martillar, [(ruta, i) for i in range(6)])
+    assert all(r == "ok" for r in resultados), resultados
+    assert _AlmacenArchivo(ruta).incr("comun", 60) == 6 * 300 + 1
+
+
+def test_almacen_memoria_purga_vencidos():
+    from app.security.sesiones import _AlmacenMemoria
+
+    m = _AlmacenMemoria()
+    for i in range(5000):
+        m.incr(f"rl:{i}", -1)  # contadores ya vencidos (minutos pasados)
+    assert len(m._d) < 2100
+
+
 def test_rotacion_no_rompe_peticiones_paralelas(monkeypatch):
     from app.security import sesiones
 
@@ -283,3 +307,17 @@ def test_oidc_keycloak_rutas_fijas():
     from app.security import oidc
 
     assert "/protocol/openid-connect/auth?" in oidc.url_autorizacion("st", "no", "reto")
+
+
+def _martillar(ruta: str, n: int) -> str:
+    from app.security.sesiones import _AlmacenArchivo
+
+    a = _AlmacenArchivo(ruta)
+    try:
+        for i in range(300):
+            a.incr("comun", 60)
+            a.set(f"ses:{n}:{i % 20}", "x" * 300, 60)
+            a.get(f"ses:{n}:{i % 20}")
+        return "ok"
+    except Exception as e:  # noqa: BLE001
+        return repr(e)

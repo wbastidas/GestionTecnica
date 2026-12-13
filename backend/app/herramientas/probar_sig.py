@@ -81,10 +81,10 @@ def diagnosticar(filas: int = 3) -> dict[str, Any]:
 def _columnas(c, dialecto: str, vista: str) -> set[str]:
     duenio, _, nombre = vista.upper().rpartition(".")
     if dialecto == "oracle":
-        sql = "SELECT column_name FROM all_tab_columns WHERE table_name = :n" + (" AND owner = :o" if duenio else "")
+        sql = "SELECT column_name FROM all_tab_columns WHERE table_name = :n" + (" AND owner = :o" if duenio else "")  # nosec B608
     else:
         sql = ("SELECT UPPER(column_name) FROM information_schema.columns WHERE UPPER(table_name) = :n"
-               + (" AND UPPER(table_schema) = :o" if duenio else ""))
+               + (" AND UPPER(table_schema) = :o" if duenio else ""))  # nosec B608 - solo texto fijo
     return {r[0] for r in c.execute(text(sql), {"n": nombre, "o": duenio})}
 
 

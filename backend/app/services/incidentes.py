@@ -69,10 +69,9 @@ def recibir(db: Session, *, origen: str, texto: str, fecha: datetime, grupo: str
     if previo:
         proc = db.scalar(select(MensajeProcesamiento).where(MensajeProcesamiento.mensaje_id == previo.id))
         return previo, db.get(Incidente, proc.incidente_id) if proc and proc.incidente_id else None, False
-    m = MensajeCrudo(origen=origen, grupo=grupo, remitente=remitente, fecha_hora=fecha, texto=texto,
-                     adjuntos=adjuntos, huella=h, usuario_id=usuario_id)
-    db.add(m)
-    db.flush()
+    # Primero todo lo que solo lee (interpretar y ubicar contra la copia del SIG) y después las
+    # escrituras: con SQLite hay un único escritor y el bloqueo se toma en el primer INSERT, así que
+    # cuanto menos trabajo quede entre el primer flush y el commit, más reportes por segundo soporta.
     it = interprete.interpretar(texto, parametros.obtener(db, "inc.palabras_riesgo"),
                                 parametros.obtener(db, "inc.palabras_vulnerabilidad"))
     if campos_formulario:
@@ -85,11 +84,16 @@ def recibir(db: Session, *, origen: str, texto: str, fecha: datetime, grupo: str
             it.prioridad, it.motivos_prioridad, it.vulnerable = interprete.prioridad(
                 it.tipo, texto, parametros.obtener(db, "inc.palabras_riesgo"),
                 parametros.obtener(db, "inc.palabras_vulnerabilidad"))
+    datos = _ubicar(db, it) if it.es_reporte else None
+    m = MensajeCrudo(origen=origen, grupo=grupo, remitente=remitente, fecha_hora=fecha, texto=texto,
+                     adjuntos=adjuntos, huella=h, usuario_id=usuario_id)
+    db.add(m)
+    db.flush()
     proc = MensajeProcesamiento(mensaje_id=m.id, metodo=it.metodo, campos=it.dict(), es_reporte=it.es_reporte)
     db.add(proc)
     if not it.es_reporte:
         return m, None, False
-    inc, nuevo = _incidente_desde(db, m, it)
+    inc, nuevo = _incidente_desde(db, m, it, datos)
     proc.incidente_id = inc.id
     return m, inc, nuevo
 
@@ -168,8 +172,10 @@ def _buscar_repetido(db: Session, datos: dict, desde: datetime) -> tuple[Inciden
     return None, None
 
 
-def _incidente_desde(db: Session, m: MensajeCrudo, it: interprete.Interpretacion) -> tuple[Incidente, bool]:
-    datos = _ubicar(db, it)
+def _incidente_desde(db: Session, m: MensajeCrudo, it: interprete.Interpretacion,
+                     datos: dict[str, Any] | None = None) -> tuple[Incidente, bool]:
+    if datos is None:
+        datos = _ubicar(db, it)
     ventana = timedelta(hours=parametros.obtener(db, "inc.ventana_repetido_h"))
     existente, criterio = _buscar_repetido(db, datos, m.fecha_hora - ventana)
     if existente:

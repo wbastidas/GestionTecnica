@@ -190,10 +190,14 @@ foreach ($regla in @(@{N = "Gestion Tecnica HTTPS"; P = 443 }, @{N = "Gestion Te
 # Las instancias de la API (8001+) escuchan solo en 127.0.0.1: no necesitan reglas
 
 # --- 9. Respaldo diario ------------------------------------------------------------------------------------------------
-Paso "Tarea programada de respaldo (01:30)"
+Paso "Tareas programadas de respaldo (01:30 completo y cada hora la base)"
 $accion = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$Dir\bin\respaldo.ps1`" -Dir `"$Dir`""
 $disparo = New-ScheduledTaskTrigger -Daily -At "01:30"
 Register-ScheduledTask -TaskName "GestionTecnica-Respaldo" -Action $accion -Trigger $disparo -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+# Solo la base, cada hora (RPO de 1 hora). Empieza a las 00:05 y se repite indefinidamente.
+$accionHora = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$Dir\bin\respaldo.ps1`" -Dir `"$Dir`" -SoloBase"
+$disparoHora = New-ScheduledTaskTrigger -Once -At "00:05" -RepetitionInterval (New-TimeSpan -Hours 1)
+Register-ScheduledTask -TaskName "GestionTecnica-RespaldoHorario" -Action $accionHora -Trigger $disparoHora -User "SYSTEM" -RunLevel Highest -Force | Out-Null
 
 # --- 10. Arranque y verificación ------------------------------------------------------------------------------------
 if (-not $SinIniciar) {

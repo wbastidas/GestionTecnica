@@ -10,7 +10,7 @@ import Asistente, { type Paso } from '../../componentes/Asistente';
 import BotonEscaner from '../../componentes/Escaner';
 import Fotos, { aRefs, type FotoTomada } from '../../componentes/Fotos';
 import Mapa from '../../componentes/Mapa';
-import { api, get, patch, post, type ErrorApi } from '../../lib/api';
+import { api, esTransitorio, get, patch, post, type ErrorApi } from '../../lib/api';
 import { encolar } from '../../lib/bandeja';
 import { aLocalInput, deLocalInput, etiqueta, fecha, fechaHora, numero, pct, uuid } from '../../lib/formato';
 import { obtenerGps, useDatos } from '../../lib/hooks';
@@ -103,7 +103,7 @@ function DialogoEvento({ t, tipo, alCerrar, alListo }: { t: any; tipo: string; a
       try {
         await post(ruta, cuerpo);
       } catch (e) {
-        if ((e as ErrorApi).codigo === 'sin_conexion') return await aBandeja();
+        if (esTransitorio(e)) return await aBandeja();
         throw e;
       }
       alListo(`${etiqueta(tipo)} registrado`);

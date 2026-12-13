@@ -120,7 +120,8 @@ def migrar(url_origen: str, url_destino: str, verificar_solo: bool = False) -> d
                 if identidad:
                     cd.execute(text(f"SET IDENTITY_INSERT [{t.name}] OFF"))
                 if dialecto == "postgresql" and "id" in t.columns and total:
-                    cd.execute(text(f"SELECT setval(pg_get_serial_sequence('\"{t.name}\"', 'id'), "
+                    # nombre de tabla tomado de los modelos, no del usuario
+                    cd.execute(text(f"SELECT setval(pg_get_serial_sequence('\"{t.name}\"', 'id'), "  # nosec B608
                                     f"(SELECT MAX(id) FROM \"{t.name}\"))"))
                 log.info("%-32s %8d filas", t.name, total)
             if dialecto in ("mysql", "mariadb"):

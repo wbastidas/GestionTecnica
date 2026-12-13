@@ -55,8 +55,8 @@ def _versionar(conn: Connection, tabla: str) -> None:
     for op in ("UPDATE", "DELETE"):
         nombre = f"trg_{tabla}_hist_{op.lower()}"
         conn.execute(text(f'DROP TRIGGER IF EXISTS "{nombre}"'))
-        conn.execute(text(
-            f'CREATE TRIGGER "{nombre}" AFTER {op} ON "{tabla}" BEGIN '
+        conn.execute(text(  # nosec B608 - tabla y operación salen de listas fijas del código, no del usuario
+            f'CREATE TRIGGER "{nombre}" AFTER {op} ON "{tabla}" BEGIN '  # nosec B608
             f"INSERT INTO {TABLA_HISTORIAL} (tabla, fila_id, operacion, datos, vigente_hasta) VALUES "
             f"('{tabla}', {fila_id}, '{op}', json_object({pares}), strftime('%Y-%m-%d %H:%M:%f', 'now')); END"))
 
@@ -77,7 +77,7 @@ def version_a_fecha(conn: Connection, tabla: str, fila_id: int, fecha_utc_naive)
     import json
 
     f = fecha_utc_naive.strftime("%Y-%m-%d %H:%M:%S.%f")[:23]
-    r = conn.execute(text(
-        f"SELECT datos FROM {TABLA_HISTORIAL} WHERE tabla = :t AND fila_id = :i AND vigente_hasta > :f "
+    r = conn.execute(text(  # nosec B608 - nombre de tabla constante; los valores van como parámetros
+        f"SELECT datos FROM {TABLA_HISTORIAL} WHERE tabla = :t AND fila_id = :i AND vigente_hasta > :f "  # nosec B608
         "ORDER BY vigente_hasta, id LIMIT 1"), {"t": tabla, "i": fila_id, "f": f}).scalar()
     return json.loads(r) if r else None

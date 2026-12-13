@@ -40,3 +40,8 @@
 - [ ] Contratación pública: ¿qué unidades usan el módulo, quién tiene el rol CONTRATACION y se necesita la fase contractual (ejecución, recepción y liquidación) más adelante?
 - [ ] WhatsApp Business: número y cuenta de Meta de CNEL, aprobación jurídica del tratamiento, si la cuenta permite leer grupos y si se deben descargar las fotos que envían los ciudadanos (requiere un token de acceso de Meta y salida a `graph.facebook.com`).
 
+- [ ] Windows Server: versión, número de núcleos, memoria y tipo de disco (SSD) del servidor del piloto. La capacidad se midió en 4 vCPU; hay que repetir la prueba de carga en el servidor definitivo.
+- [ ] SIG: ¿el listener de Oracle tiene configurado extproc (ST_SHAPELIB)? Sin extproc el sistema lee solo coordenadas de puntos, suficiente para postes, transformadores y clientes. También faltan los nombres reales de vistas y campos, si las clases están versionadas (vistas `_EVW`) y si las fechas de edición se guardan en UTC.
+- [ ] Identidad: ¿se usa AD FS de Windows Server, Entra ID o Keycloak? ¿Qué valor de `amr` entrega el segundo factor?
+- [ ] ¿Cuándo pasa el piloto a un servidor de base de datos (MariaDB, PostgreSQL o SQL Server) y quién lo administra?
+- [ ] ¿A qué servidor o cinta se copia la carpeta `respaldos\` para que el respaldo no quede en el mismo disco?

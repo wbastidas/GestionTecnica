@@ -6,6 +6,7 @@ import hmac
 import json
 import time
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -36,6 +37,7 @@ from app.security.deps import Contexto, contexto, requiere
 from app.services import incidentes as srv
 
 router = APIRouter(prefix="/incidentes", tags=["Módulo 6 — Centro de incidentes"])
+MAX_FALLAS_TABLERO = 50  # posibles fallas mayores que muestra el tablero (las demás, en la bandeja)
 interno = APIRouter(prefix="/internal/whatsapp", tags=["Interno — lector de WhatsApp"])
 
 CERTEZA_FORMULARIO = "GPS_GUARDIA"
@@ -169,22 +171,29 @@ def tablero(horas: int = 24, ctx: Contexto = Depends(requiere("inc.ver")), db: S
                                .group_by(sub.c.prioridad)).all()
     por_origen = db.execute(select(sub.c.origen, func.count()).where(sub.c.creado_en >= desde)
                             .group_by(sub.c.origen)).all()
-    recientes = list(db.scalars(base.where(Incidente.creado_en >= desde)))
-    tiempos = [srv.tiempos(i) for i in recientes]
+    # Solo las marcas de tiempo (no la fila completa): el tablero se consulta seguido y en un día malo hay miles
+    # de incidentes en el período.
+    marcas = db.execute(select(sub.c.creado_en, sub.c.validado_en, sub.c.asignado_en, sub.c.en_camino_en,
+                               sub.c.en_sitio_en, sub.c.resuelto_en, sub.c.cerrado_en)
+                        .where(sub.c.creado_en >= desde)).all()
+    tiempos = [srv.tiempos(SimpleNamespace(**m._mapping)) for m in marcas]
 
     def prom(k):
         v = [t[k] for t in tiempos if t[k] is not None]
         return round(sum(v) / len(v), 1) if v else None
 
+    # Las fallas mayores más urgentes primero; el detalle completo está en la bandeja
     fallas = [_inc(db, i) for i in db.scalars(base.where(Incidente.posible_falla_mayor.is_(True),
-                                                         Incidente.estado.in_(srv.ABIERTOS)))]
+                                                         Incidente.estado.in_(srv.ABIERTOS))
+                                              .order_by(Incidente.prioridad, Incidente.ultimo_reporte_en.desc())
+                                              .limit(MAX_FALLAS_TABLERO))]
     sin_asignar_criticos = db.scalar(select(func.count()).select_from(sub).where(
         sub.c.estado.in_(["NUEVO", "VALIDADO"]), sub.c.prioridad <= 2))
     lector = db.scalar(select(EstadoLectorWhatsapp).order_by(EstadoLectorWhatsapp.id.desc()).limit(1))
     return {
         "desde": desde, "abiertos": dict(abiertos), "total_abiertos": sum(n for _, n in abiertos),
         "por_tipo": [{"tipo": t, "n": n} for t, n in por_tipo], "por_prioridad": dict(por_prioridad),
-        "por_origen": dict(por_origen), "recibidos": len(recientes),
+        "por_origen": dict(por_origen), "recibidos": len(marcas),
         "tiempos_promedio_min": {k: prom(k) for k in ("validacion", "asignacion", "traslado", "atencion",
                                                       "total_resolucion")},
         "posibles_fallas_mayores": fallas, "criticos_sin_asignar": sin_asignar_criticos,

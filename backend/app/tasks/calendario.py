@@ -21,4 +21,6 @@ CALENDARIO: list[tuple[str, str, dict[str, str | int], str]] = [
      "Protección de datos: anonimiza contactos vencidos"),
     ("contratacion-vencimientos", "contratacion_vencimientos", {"hour": 7, "minute": 10},
      "Contratación pública: etapas vencidas"),
+    ("bd-mantenimiento", "mantener_base", {"hour": 4, "minute": 20},
+     "Base de datos: estadísticas del planificador (SQLite PRAGMA optimize)"),
 ]

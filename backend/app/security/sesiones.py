@@ -27,10 +27,20 @@ class _AlmacenMemoria:
     def __init__(self):
         self._d: dict[str, tuple[float, str]] = {}
         self._lock = threading.Lock()
+        self._ops = 0
+
+    def _purgar(self):
+        """Borra vencidos cada 2000 operaciones (los contadores por minuto se acumularían sin límite)."""
+        self._ops += 1
+        if self._ops % 2000 == 0:
+            ahora = time.time()
+            for k in [k for k, (exp, _v) in self._d.items() if exp < ahora]:
+                del self._d[k]
 
     def set(self, k: str, v: str, ttl: int):
         with self._lock:
             self._d[k] = (time.time() + ttl, v)
+            self._purgar()
 
     def get(self, k: str) -> str | None:
         with self._lock:
@@ -53,6 +63,7 @@ class _AlmacenMemoria:
                 exp, v = time.time() + ttl, "0"
             n = int(v) + 1
             self._d[k] = (exp, str(n))
+            self._purgar()
             return n
 
 
@@ -111,35 +122,51 @@ class _AlmacenArchivo:
             self._local.c = c
         return c
 
+    def _escribir(self, sql: str, params: tuple):
+        """Escritura con BEGIN IMMEDIATE: toma el bloqueo al empezar y respeta busy_timeout.
+
+        Sin esto, en modo WAL una sentencia que empieza leyendo y luego escribe puede fallar al instante con
+        "database is locked" si otro proceso escribió entre medio (SQLite no espera en ese caso). Lo mostró la prueba
+        de carga con 400 usuarios y 4 procesos (infra/pruebas/carga.py)."""
+        c = self._con()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            filas = c.execute(sql, params).fetchall()
+            c.execute("COMMIT")
+            return filas
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+
     def _limpiar(self):
         self._ops += 1
         if self._ops % 500 == 0:
-            self._con().execute("DELETE FROM kv WHERE exp < ?", (time.time(),))
+            self._escribir("DELETE FROM kv WHERE exp < ?", (time.time(),))
 
     def set(self, k: str, v: str, ttl: int):
-        self._con().execute("INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) "
-                            "ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp",
-                            (k, v, time.time() + ttl))
+        self._escribir("INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) "
+                       "ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp", (k, v, time.time() + ttl))
         self._limpiar()
 
     def get(self, k: str) -> str | None:
-        r = self._con().execute("SELECT v, exp FROM kv WHERE k = ?", (k,)).fetchone()
+        filas = self._con().execute("SELECT v, exp FROM kv WHERE k = ?", (k,)).fetchall()
+        r = filas[0] if filas else None
         if not r or r[1] < time.time():
             return None
         return r[0]
 
     def delete(self, k: str):
-        self._con().execute("DELETE FROM kv WHERE k = ?", (k,))
+        self._escribir("DELETE FROM kv WHERE k = ?", (k,))
 
     def incr(self, k: str, ttl: int) -> int:
         ahora = time.time()
-        r = self._con().execute(
+        r = self._escribir(
             "INSERT INTO kv (k, v, exp) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET "
             "v = CASE WHEN kv.exp < ? THEN '1' ELSE CAST(CAST(kv.v AS INTEGER) + 1 AS TEXT) END, "
             "exp = CASE WHEN kv.exp < ? THEN excluded.exp ELSE kv.exp END RETURNING v",
-            (k, ahora + ttl, ahora, ahora)).fetchone()
+            (k, ahora + ttl, ahora, ahora))
         self._limpiar()
-        return int(r[0])
+        return int(r[0][0])
 
 
 _almacen = None
@@ -219,7 +246,17 @@ def eliminar(sid: str) -> None:
     almacen().delete("ses:" + sid)
 
 
+_contador_local = _AlmacenMemoria()
+
+
 def limite_usuario(usuario_id: int) -> bool:
-    """True si el usuario superó su límite de peticiones por minuto."""
+    """True si el usuario superó su límite de peticiones por minuto.
+
+    Con Redis el contador es común a todos los procesos y servidores. Con el almacén en archivo (Windows) se cuenta
+    en la memoria de cada proceso: escribir el contador en el archivo en cada petición hacía que, con cientos de
+    usuarios, las escrituras compitieran por el bloqueo de SQLite (latencias de 10 s y errores "database is locked"
+    en la prueba de carga). El tope efectivo por usuario queda entre el valor configurado y ese valor por el número
+    de instancias de la API; el proxy limita además por IP."""
     clave = f"rl:{usuario_id}:{int(time.time() // 60)}"
-    return almacen().incr(clave, 70) > get_settings().limite_peticiones_usuario
+    contador = almacen() if get_settings().almacen_sesiones_efectivo == "redis" else _contador_local
+    return contador.incr(clave, 70) > get_settings().limite_peticiones_usuario

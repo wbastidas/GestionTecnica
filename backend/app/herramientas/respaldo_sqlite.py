@@ -7,7 +7,8 @@
 - Verifica la copia con PRAGMA integrity_check y la comprime (.db.gz) con su huella SHA-256 al lado.
 - Conserva los N respaldos más recientes. Los archivos adjuntos (fotos, documentos) se respaldan aparte con
   robocopy /MIR (ver infra/windows/respaldo.ps1), porque no cambian una vez guardados.
-La tarea programada de Windows la crea infra/windows/instalar.ps1 (todos los días a las 01:30).
+Las tareas programadas de Windows las crea infra/windows/instalar.ps1: la base cada hora (objetivo de pérdida
+máxima de datos, RPO, de 1 hora; se conservan 48) y el respaldo completo con adjuntos todos los días a las 01:30.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import json
 import shutil
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -32,9 +34,15 @@ def respaldar(origen: Path, carpeta: Path, conservar: int) -> dict:
     carpeta.mkdir(parents=True, exist_ok=True)
     marca = datetime.now().strftime("%Y%m%d-%H%M%S")
     copia = carpeta / f"{origen.stem}-{marca}.db"
-    with sqlite3.connect(f"file:{origen}?mode=ro", uri=True) as fuente, sqlite3.connect(copia) as dest:
-        fuente.backup(dest, pages=4096)
-    with sqlite3.connect(copia) as c:
+    # Ojo: «with sqlite3.connect(...)» confirma la transacción pero NO cierra la conexión; en Windows un archivo
+    # abierto no se puede borrar. Por eso cada conexión se cierra explícitamente (closing).
+    with closing(sqlite3.connect(f"file:{origen}?mode=ro", uri=True)) as fuente, \
+            closing(sqlite3.connect(copia)) as dest:
+        # En un solo paso: si se copiara por tramos, cada escritura de otro proceso reinicia la copia y con
+        # escrituras continuas podría no terminar nunca. En WAL la lectura en un paso no bloquea a los escritores.
+        fuente.backup(dest)
+        dest.execute("PRAGMA journal_mode=DELETE")  # la copia es un solo archivo, sin -wal ni -shm
+    with closing(sqlite3.connect(copia)) as c:
         estado = c.execute("PRAGMA integrity_check").fetchone()[0]
     if estado != "ok":
         copia.unlink(missing_ok=True)

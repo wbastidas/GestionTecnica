@@ -23,6 +23,17 @@ whatsapp-reader ──HMAC──► api /api/internal/whatsapp (red interna, nun
 Meta (WhatsApp Business) ──firma X-Hub-Signature-256──► nginx ► api /api/whatsapp-business/webhook (opcional)
 ```
 
+**Windows Server (piloto).** Sin Docker, la misma aplicación corre así:
+
+- Caddy con Coraza (OWASP CRS) en lugar de Nginx;
+- N instancias de la API como servicios de Windows;
+- APScheduler en lugar de Celery;
+- SQLite en lugar de MariaDB;
+- sesiones en un archivo en lugar de Redis;
+- disco local con Defender en lugar de MinIO con ClamAV.
+
+Diagrama y operación en [windows-server.md](windows-server.md); motivos en [decisiones/](decisiones/README.md).
+
 **Redes.** Solo Nginx publica puertos. `interna` (Nginx, API, Keycloak, MinIO, antivirus, Prometheus), `datos` (MariaDB, Redis y MinIO, solo para la API, las tareas y Keycloak) y `lector` (lector ↔ API) no tienen salida a Internet. La API, las tareas y Keycloak salen por `publica` hacia los sistemas de CNEL; el lector sale por su propia red `salida-lector`, así que no ve ningún otro servicio.
 
 ## Backend (`backend/`)
@@ -32,10 +43,13 @@ Meta (WhatsApp Business) ──firma X-Hub-Signature-256──► nginx ► api 
 - `app/connectors/`: interfaz común con dos implementaciones, `simulado/` (datos ficticios y deterministas) y `reales/` (geodatabase y servicios web). Se elige por conector con `GT_CONECTOR_*`.
 - `app/security/`: sesiones del lado del servidor (BFF), OIDC con PKCE, permisos y ámbito de datos, CSRF.
 - `app/core/`: auditoría encadenada, archivos (MinIO o disco local, con cifrado SSE), parámetros, esquema específico de MariaDB, métricas de Prometheus (peticiones, duración y estado de conectores, lector, alarmas e incidentes).
-- `app/tasks/`: Celery (planificación en hora de Guayaquil).
+- `app/tasks/`: horario único en `calendario.py` y funciones en `tareas.py`. Las ejecuta Celery beat (Linux) o `programador.py` (Windows), en hora de Guayaquil.
+- `app/herramientas/`: `migrar_bd` (copia verificada entre motores), `respaldo_sqlite` y `probar_sig`.
 - `alembic/`: migraciones. La migración inicial crea las tablas y aplica las funciones propias de MariaDB.
 
-### Base de datos (MariaDB 11.4)
+### Base de datos (MariaDB 11.4; SQLite en el piloto)
+
+SQLite reproduce estas funciones con disparadores. Las diferencias y las reglas de programación por concurrencia están en [base-de-datos.md](base-de-datos.md).
 
 | Función | Cómo se implementa |
 | --- | --- |
@@ -81,6 +95,9 @@ React 19 con UI5 Web Components (tema SAP Horizon), en español de Ecuador. Es u
 | Vigilancia del lector de WhatsApp (latido y mensajes recibidos en el día) | cada 5 min |
 | Conservación de datos personales de incidentes cerrados | 03:30 diaria |
 | Aviso de etapas de contratación vencidas (una vez al día por etapa) | 07:10 diaria |
+| Mantenimiento de la base (estadísticas del planificador de SQLite) | 04:20 diaria |
+
+El horario está en `backend/app/tasks/calendario.py`. En Windows, los respaldos son tareas programadas del sistema: la base cada hora y el respaldo completo a las 01:30.
 
 ## Contratación pública
 

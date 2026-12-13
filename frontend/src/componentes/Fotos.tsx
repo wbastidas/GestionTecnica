@@ -2,7 +2,7 @@
 // (IndexedDB) y se sube desde la bandeja de salida; el formulario guarda una referencia "archivo_clave".
 import { Button, Option, Select } from '@ui5/webcomponents-react';
 import { useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { api, esTransitorio } from '../lib/api';
 import { guardarFoto } from '../lib/bandeja';
 import { uuid } from '../lib/formato';
 import { obtenerGps } from '../lib/hooks';
@@ -73,7 +73,7 @@ export default function Fotos({ valor, alCambiar, tipos = Object.keys(TIPOS_FOTO
         fd.append('fecha_captura', new Date().toISOString());
         foto.archivo_id = (await api<{ id: number }>('/archivos', { formulario: fd })).id;
       } catch (e: any) {
-        if (!permitirSinConexion || e.codigo !== 'sin_conexion') throw e;
+        if (!permitirSinConexion || !esTransitorio(e)) throw e;
         foto.archivo_clave = uuid();
         await guardarFoto(foto.archivo_clave, blob);
       }
