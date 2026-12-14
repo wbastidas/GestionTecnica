@@ -1,0 +1,18 @@
+<!-- Proxy inverso (Caddy con WAF Coraza + OWASP CRS y limites de peticiones). Unico servicio expuesto (443/80). -->
+<service>
+  <id>gt-proxy</id>
+  <name>Gestion Tecnica - Proxy HTTPS</name>
+  <description>Caddy: TLS, WAF OWASP CRS, limites por IP y reparto de carga hacia gt-api-N.</description>
+  <executable>@DIR@\bin\caddy.exe</executable>
+  <arguments>run --config "@DIR@\proxy\Caddyfile" --adapter caddyfile --envfile "@DIR@\config\proxy.env"</arguments>
+  <workingdirectory>@DIR@\proxy</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+  <logpath>@DIR@\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>20480</sizeThreshold>
+    <keepFiles>10</keepFiles>
+  </log>
+</service>

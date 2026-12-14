@@ -1,0 +1,145 @@
+# Proxy inverso de Gestión Técnica: TLS, WAF (ModSecurity + OWASP CRS), límites de peticiones y cabeceras.
+# Plantilla procesada con envsubst al iniciar el contenedor (solo se sustituyen variables definidas).
+
+server_tokens off;
+more_set_headers 'Server: gestion-tecnica';
+
+# Límites de peticiones por IP (además del límite por usuario que aplica la API)
+limit_req_zone $binary_remote_addr zone=gt_api:10m rate=${GT_LIMITE_API_RPS}r/s;
+limit_req_zone $binary_remote_addr zone=gt_auth:10m rate=5r/s;
+limit_req_status 429;
+limit_conn_zone $binary_remote_addr zone=gt_conexiones:10m;
+
+# Bloqueo de países (opcional, sección 12): rangos CIDR de los países bloqueados, uno por línea con el valor 1
+# (p. ej. "203.0.113.0/24 1;"). Vacío por defecto. Si un CDN o balanceador va delante, configure real_ip para que
+# $remote_addr sea la IP del cliente y no la del intermediario.
+geo $gt_pais_bloqueado {
+    default 0;
+    include /etc/nginx/gt/paises-bloqueados.conf;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+upstream gt_api { server api:8000; keepalive 16; }
+
+# HTTP: solo redirige a HTTPS
+server {
+    listen ${PORT} default_server;
+    server_name _;
+    location = /healthz { access_log off; return 200 "OK"; }
+    location / { return 301 https://${GT_DOMINIO}$request_uri; }
+}
+
+# Aplicación (PWA + API + Keycloak)
+server {
+    listen ${SSL_PORT} ssl default_server;
+    server_name _;
+
+    ssl_certificate ${SSL_CERT_FILE};
+    ssl_certificate_key ${SSL_CERT_KEY_FILE};
+    ssl_protocols ${GT_TLS_PROTOCOLOS};
+    ssl_ciphers ${SSL_CIPHERS};
+    ssl_prefer_server_ciphers off;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:GT_TLS:10m;
+    ssl_session_tickets off;
+
+    limit_conn gt_conexiones 60;
+    client_max_body_size 20m;
+    client_body_timeout 30s;
+    proxy_read_timeout 120s;
+
+    location = /healthz { access_log off; return 200 "OK"; }
+
+    if ($gt_pais_bloqueado) { return 403; }
+
+    # El canal del lector de WhatsApp es solo interno (red de contenedores), nunca desde Internet
+    location /api/internal/ { return 404; }
+
+    # Webhook de WhatsApp Business: lo llama Meta (sin sesión); la API exige la firma X-Hub-Signature-256
+    # y responde 404 si GT_WHATSAPP_MODO no incluye business
+    location = /api/whatsapp-business/webhook {
+        limit_except GET POST { deny all; }
+        client_max_body_size 1m;
+        limit_req zone=gt_auth burst=40 nodelay;
+        include includes/gt_proxy_api.conf;
+    }
+
+    location /api/auth/ {
+        limit_req zone=gt_auth burst=20 nodelay;
+        include includes/gt_proxy_api.conf;
+    }
+
+    location /api/ {
+        limit_req zone=gt_api burst=${GT_LIMITE_API_RAFAGA} nodelay;
+        include includes/gt_proxy_api.conf;
+    }
+
+    # Keycloak (inicio de sesión con doble factor)
+    location /auth/ {
+        limit_req zone=gt_auth burst=30 nodelay;
+        proxy_pass http://keycloak:8080/auth/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port ${GT_PUERTO_HTTPS};
+        proxy_buffer_size 64k;
+        proxy_buffers 8 64k;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
+
+    # Recursos estáticos con huella: caché larga
+    location /assets/ {
+        root /usr/share/nginx/html;
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        include includes/gt_cabeceras.conf;
+    }
+    location /fonts/ {
+        root /usr/share/nginx/html;
+        expires 30d;
+        include includes/gt_cabeceras.conf;
+    }
+
+    # El service worker y el manifiesto siempre se revalidan
+    location ~ ^/(sw\.js|workbox-.*\.js|manifest\.webmanifest|registerSW\.js)$ {
+        root /usr/share/nginx/html;
+        add_header Cache-Control "no-cache" always;
+        include includes/gt_cabeceras.conf;
+    }
+
+    # PWA (aplicación de una sola página)
+    location / {
+        root /usr/share/nginx/html;
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        include includes/gt_cabeceras.conf;
+    }
+}
+
+# MinIO: descarga de fotos y documentos con URL firmadas (se conserva Host porque forma parte de la firma)
+server {
+    listen 9443 ssl;
+    server_name _;
+    modsecurity off;  # contenido binario firmado; la carga de archivos pasa por la API (con antivirus)
+
+    ssl_certificate ${SSL_CERT_FILE};
+    ssl_certificate_key ${SSL_CERT_KEY_FILE};
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        limit_except GET HEAD { deny all; }
+        limit_req zone=gt_api burst=${GT_LIMITE_API_RAFAGA} nodelay;
+        proxy_pass http://minio:9000;
+        proxy_set_header Host $http_host;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+}

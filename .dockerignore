@@ -1,0 +1,8 @@
+frontend/node_modules
+frontend/dist
+frontend/public/fonts
+frontend/src/fuentes.css
+backend
+whatsapp-reader
+.git
+docs

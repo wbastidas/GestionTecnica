@@ -1,0 +1,57 @@
+[project]
+name = "gestion-tecnica"
+version = "0.1.0"
+description = "Sistema de Gestión de Activos y Operaciones de Distribución - CNEL EP UN Milagro"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13",
+    "pymysql>=1.1",
+    "cryptography>=42",
+    "minio>=7.2",
+    "redis>=5",
+    "apscheduler>=3.10,<4",  # programador nativo (Windows Server)
+    "celery[redis]>=5.4",  # solo instalación en contenedores Linux
+    "packaging>=24",  # requerido por el transporte Redis de kombu
+    "httpx>=0.27",
+    "pyjwt[crypto]>=2.10",
+    "pyproj>=3.6",
+    "reportlab>=4.2",
+    "itsdangerous>=2.2",
+    "python-multipart>=0.0.9",
+    "pillow>=10.4",
+    "openpyxl>=3.1",
+    "prometheus-client>=0.21",
+]
+
+[project.optional-dependencies]
+# Oracle 11gR2: modo thick con Instant Client 19 (python-oracledb 26+ exige cliente 19+; ver docs/sig-oracle.md)
+sig = ["oracledb>=2.5", "pyodbc>=5.1"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "bandit>=1.7", "pip-audit>=2.7"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.bandit]
+exclude_dirs = ["tests", "alembic"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "BLE"]
+# B008: Depends()/File() en parámetros es el patrón de FastAPI
+ignore = ["B008", "E501"]  # E501: el largo de línea lo maneja el formateador

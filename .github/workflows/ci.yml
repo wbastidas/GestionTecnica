@@ -1,0 +1,133 @@
+# Integración continua: pruebas y análisis de seguridad en cada cambio (requisito de la sección 12, "Desarrollo").
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (pruebas, ruff, Bandit, pip-audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Dependencias
+        run: pip install -e ".[dev]" ruff
+      - name: Estilo y errores comunes (ruff)
+        run: ruff check app alembic tests
+      - name: Pruebas de cálculo, permisos y flujos (pytest)
+        run: pytest -p no:warnings
+      - name: Análisis de código (Bandit)
+        run: bandit -c pyproject.toml -r app
+      - name: Vulnerabilidades en dependencias (pip-audit)
+        run: pip-audit --progress-spinner off
+
+  pruebas-mariadb:
+    name: Pruebas sobre MariaDB 11.4 (versionado y tablas de solo agregar)
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: raiz-ci
+          MARIADB_DATABASE: gestion
+          MARIADB_USER: gestion
+          MARIADB_PASSWORD: gestion-ci
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - name: Migraciones Alembic
+        env:
+          GT_DATABASE_URL: mysql+pymysql://gestion:gestion-ci@127.0.0.1:3306/gestion?charset=utf8mb4
+        run: alembic upgrade head
+      - name: Pruebas
+        env:
+          GT_PRUEBAS_DATABASE_URL: mysql+pymysql://gestion:gestion-ci@127.0.0.1:3306/gestion?charset=utf8mb4
+        run: pytest -p no:warnings
+
+  frontend:
+    name: Frontend (tipos, compilación, npm audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Vulnerabilidades en dependencias de producción
+        run: npm audit --omit=dev --audit-level=high
+
+  semgrep:
+    name: Análisis estático (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep scan --error --config p/python --config p/typescript --config p/react --config p/dockerfile --config p/secrets
+
+  imagenes:
+    name: Imágenes de contenedor (Trivy)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imágenes
+        run: |
+          docker build -t gestion-tecnica/api:ci backend
+          docker build -f infra/nginx/Dockerfile -t gestion-tecnica/web:ci .
+          docker build -t gestion-tecnica/lector-whatsapp:ci whatsapp-reader
+      - name: Trivy (vulnerabilidades altas y críticas con corrección disponible)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: gestion-tecnica/api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy (servidor web)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: gestion-tecnica/web:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy (configuración: Dockerfile y compose)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"

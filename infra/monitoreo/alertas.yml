@@ -1,0 +1,54 @@
+# Alertas de operación (sección 14: observabilidad de cada conector y tarea programada, tiempos de respuesta).
+# Para recibirlas por correo o chat, agregue Alertmanager o configure el contact point en Grafana.
+groups:
+  - name: gestion-tecnica
+    rules:
+      - alert: ApiCaida
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "La API no responde a Prometheus"
+      - alert: ApiLenta
+        expr: histogram_quantile(0.95, sum by (le) (rate(gt_http_duracion_segundos_bucket[5m]))) > 2
+        for: 10m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Percentil 95 del tiempo de respuesta sobre 2 s (objetivo de la sección 14)"
+      - alert: ApiErrores
+        expr: sum(rate(gt_http_peticiones_total{estado=~"5.."}[5m])) / clamp_min(sum(rate(gt_http_peticiones_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 5 % de las peticiones terminan en error del servidor"
+      - alert: ConectorFallando
+        expr: gt_conector_ultima_ejecucion_ok == 0
+        for: 15m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "La última lectura del conector {{ $labels.conector }} falló"
+      # OT y ADMS se leen cada 15 y 5 min; Hunter y comercial, bajo demanda o una vez al mes
+      - alert: ConectorSinLeer
+        expr: (time() - gt_conector_ultima_ejecucion_timestamp{conector=~"ot|adms"}) > 7200
+        for: 10m
+        labels: { severidad: media }
+        annotations:
+          resumen: "El conector {{ $labels.conector }} no lee hace más de 2 horas"
+      - alert: VerificacionSigAtrasada
+        expr: (time() - gt_sig_verificacion_ultima_ok_timestamp) > 26 * 3600
+        for: 30m
+        labels: { severidad: media }
+        annotations:
+          resumen: "No hay una verificación SIG correcta en las últimas 26 horas"
+      - alert: LectorWhatsappDesconectado
+        expr: gt_lector_whatsapp_conectado == 0
+        for: 10m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "El lector de WhatsApp no está conectado (revise el QR o el equipo)"
+      - alert: AlarmasSigVencidas
+        expr: sum(gt_alarmas_sig_abiertas{vencida="si"}) > 0
+        for: 1h
+        labels: { severidad: baja }
+        annotations:
+          resumen: "Hay {{ $value }} alarmas SIG vencidas sin cerrar"

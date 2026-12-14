@@ -1,0 +1,31 @@
+# Secretos y configuración local
+.env
+# Claves de cifrado en reposo de MariaDB (las genera infra/generar-env.sh)
+infra/mariadb/claves/
+# Respaldos locales
+respaldos/
+# Archivos locales de desarrollo (sin MinIO)
+backend/datos-locales/
+*.pem
+*.key
+infra/certs/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+# Generados por frontend/scripts/fuentes.mjs desde node_modules
+frontend/public/fonts/
+frontend/src/fuentes.css
+
+# Varios
+.DS_Store
+*.log

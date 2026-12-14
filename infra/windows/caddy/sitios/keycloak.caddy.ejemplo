@@ -1,0 +1,7 @@
+# Copie como keycloak.caddy (en C:\GestionTecnica\proxy\sitios\) solo si Keycloak corre en este servidor y se
+# publica bajo /auth/. Con AD FS no hace falta: AD FS tiene su propia dirección.
+handle /auth/* {
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-Port 443
+	}
+}
